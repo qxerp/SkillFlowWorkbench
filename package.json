@@ -1,0 +1,27 @@
+{
+  "name": "skillflow-workbench",
+  "version": "0.1.0",
+  "description": "A lightweight configurable desktop workbench for Claude Code CLI driven enterprise AI development workflows.",
+  "main": "src/main/main.js",
+  "scripts": {
+    "dev": "electron .",
+    "start": "electron .",
+    "lint": "node scripts/validate-config.js examples/project.config.example.json"
+  },
+  "keywords": [
+    "claude-code",
+    "ai-dev-workflow",
+    "sdd",
+    "rup",
+    "gitee",
+    "workflow"
+  ],
+  "author": "SkillFlow",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^33.2.1"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}

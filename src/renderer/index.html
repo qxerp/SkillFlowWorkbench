@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkillFlow Workbench</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1>SkillFlow Workbench</h1>
+      <p>企业级 Claude Code CLI 可视化研发工作台 MVP</p>
+    </div>
+    <button id="saveConfigBtn">保存配置</button>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <button class="nav active" data-panel="dashboard">总览</button>
+      <button class="nav" data-panel="config">管理员配置</button>
+      <button class="nav" data-panel="repos">仓库与技能</button>
+      <button class="nav" data-panel="tasks">任务执行</button>
+      <button class="nav" data-panel="git">Git 变更</button>
+      <button class="nav" data-panel="logs">日志</button>
+    </aside>
+
+    <section class="content">
+      <section id="dashboard" class="panel active">
+        <h2>工作区总览</h2>
+        <div class="toolbar">
+          <button id="selectWorkspaceBtn">选择工作区</button>
+          <button id="validateBtn">检查工作区</button>
+          <button id="systemCheckBtn">检查 CLI</button>
+        </div>
+        <div id="workspaceSummary" class="card"></div>
+        <div id="validationResult" class="grid"></div>
+      </section>
+
+      <section id="config" class="panel">
+        <h2>管理员配置</h2>
+        <p class="hint">MVP 使用 JSON 配置。后续可以改成表单化配置。</p>
+        <textarea id="configEditor" spellcheck="false"></textarea>
+      </section>
+
+      <section id="repos" class="panel">
+        <h2>仓库与技能</h2>
+        <div class="toolbar">
+          <button id="repoStatusBtn">刷新 Git 状态</button>
+          <button id="syncSkillsBtn">同步技能仓库</button>
+        </div>
+        <div id="repoList" class="grid"></div>
+      </section>
+
+      <section id="tasks" class="panel">
+        <h2>任务执行</h2>
+        <div class="form-grid">
+          <label>任务类型
+            <select id="taskType">
+              <option value="PM_INTAKE">PM_INTAKE /ht-pm intake</option>
+              <option value="PM_PLAN">PM_PLAN /ht-pm plan</option>
+              <option value="BA_DESIGN">BA_DESIGN /ht-ba</option>
+              <option value="ARCH_DESIGN">ARCH_DESIGN /ht-arch</option>
+              <option value="DEV_IMPLEMENT">DEV_IMPLEMENT /ht-dev</option>
+              <option value="TEST_DESIGN">TEST_DESIGN /ht-tester</option>
+            </select>
+          </label>
+          <label>命令
+            <input id="taskCommand" value="/ht-pm intake" />
+          </label>
+          <label>Change 编号
+            <input id="changeCode" placeholder="CHG-202605-SUPPLIER" />
+          </label>
+          <label>需求编号
+            <input id="requirementId" placeholder="REQ-SUP-001-v1" />
+          </label>
+        </div>
+        <label>任务说明
+          <textarea id="taskDescription" placeholder="请输入业务需求、任务描述、Gitee Issue 内容或无代码平台任务内容"></textarea>
+        </label>
+
+        <div class="toolbar">
+          <button id="buildPromptBtn">生成 Prompt</button>
+          <button id="runClaudeBtn">执行 Claude Code</button>
+        </div>
+
+        <h3>Prompt</h3>
+        <textarea id="promptPreview" spellcheck="false"></textarea>
+      </section>
+
+      <section id="git" class="panel">
+        <h2>Git 变更</h2>
+        <div class="form-grid">
+          <label>仓库
+            <select id="gitRepoSelect"></select>
+          </label>
+          <label>提交信息
+            <input id="commitMessage" value="chore: update by SkillFlow Workbench" />
+          </label>
+        </div>
+        <div class="toolbar">
+          <button id="diffBtn">查看 Diff</button>
+          <button id="commitBtn">提交当前仓库</button>
+        </div>
+        <pre id="diffOutput" class="log"></pre>
+      </section>
+
+      <section id="logs" class="panel">
+        <h2>执行日志</h2>
+        <pre id="logOutput" class="log"></pre>
+      </section>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

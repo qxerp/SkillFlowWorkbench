@@ -1,0 +1,98 @@
+{
+  "project": {
+    "name": "CloudN-CC",
+    "code": "cloudn-cc"
+  },
+  "workspace": {
+    "rootDir": "D:/workspace/cloudn-cc",
+    "mainRepoId": "main"
+  },
+  "repositories": [
+    {
+      "id": "main",
+      "type": "main",
+      "name": "cloudn-cc",
+      "remote": "git@gitee.com:hangzhouhetairuanjian/cloudn-cc.git",
+      "localDir": ".",
+      "defaultBranch": "main",
+      "writable": true,
+      "enabled": true
+    },
+    {
+      "id": "frontend",
+      "type": "frontend",
+      "name": "cloudn-management-frontcode",
+      "remote": "git@gitee.com:hangzhouhetairuanjian/cloudn-management-frontcode.git",
+      "localDir": "cloudn-management-frontcode",
+      "defaultBranch": "main",
+      "writable": true,
+      "enabled": true
+    },
+    {
+      "id": "backend",
+      "type": "backend",
+      "name": "cloudn-management-maincode",
+      "remote": "git@gitee.com:hangzhouhetairuanjian/cloudn-management-maincode.git",
+      "localDir": "cloudn-management-maincode",
+      "defaultBranch": "main",
+      "writable": true,
+      "enabled": true
+    }
+  ],
+  "directories": {
+    "commands": ".claude/commands",
+    "docs": "docs",
+    "specs": "specs",
+    "skills": "ai/skills",
+    "changes": "specs/changes",
+    "architectureDocs": "docs/architecture"
+  },
+  "models": {
+    "defaultProvider": "claude_code",
+    "claudeCode": {
+      "cliPath": "claude",
+      "invocationMode": "print",
+      "printArgs": [
+        "-p"
+      ],
+      "model": "",
+      "maxExecutionMinutes": 30
+    }
+  },
+  "skillRepository": {
+    "remote": "git@gitee.com:hangzhouhetairuanjian/cloudn-ai-skills.git",
+    "localDir": ".skillflow/skills-repo",
+    "branch": "main",
+    "autoUpdate": false
+  },
+  "integrations": {
+    "projectManagement": {
+      "type": "nocode",
+      "baseUrl": "https://nocode.qxerp.com",
+      "tokenEnv": "NOCODE_TOKEN"
+    },
+    "codeHosting": {
+      "type": "gitee",
+      "baseUrl": "https://gitee.com",
+      "tokenEnv": "GITEE_TOKEN"
+    },
+    "notification": {
+      "type": "dingtalk",
+      "webhookEnv": "DINGTALK_WEBHOOK",
+      "secretEnv": "DINGTALK_SECRET"
+    }
+  },
+  "security": {
+    "allowAutoCommit": false,
+    "allowAutoPush": false,
+    "requireDiffReview": true,
+    "protectedPaths": [
+      ".env",
+      ".claude/settings.local.json",
+      "**/*.key",
+      "**/*.pem",
+      "**/*secret*",
+      "**/*token*"
+    ]
+  }
+}

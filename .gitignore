@@ -1,0 +1,28 @@
+node_modules/
+dist/
+out/
+.DS_Store
+.env
+*.log
+
+# local runtime config
+.skillflow/local.config.json
+.skillflow/runtime/
+.skillflow/cache/
+.skillflow/logs/
+
+# sensitive local Claude config
+.claude/settings.local.json
+
+# common secrets
+*.key
+*.pem
+*secret*
+*token*
+
+# example external worktrees
+cloudn-management-frontcode/
+cloudn-management-maincode/
+frontend/
+backend/
+mobile/

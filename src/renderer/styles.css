@@ -1,0 +1,194 @@
+:root {
+  --primary: #1554b7;
+  --primary-dark: #0b2f6b;
+  --bg: #f6f8fc;
+  --card: #ffffff;
+  --border: #d9e2f2;
+  --text: #1f2937;
+  --muted: #667085;
+  --success: #0f9f6e;
+  --warning: #c97800;
+  --danger: #d92d20;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.app-header {
+  height: 78px;
+  background: linear-gradient(90deg, var(--primary-dark), var(--primary));
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.app-header p {
+  margin: 6px 0 0;
+  opacity: 0.85;
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+button:hover {
+  filter: brightness(1.08);
+}
+
+.layout {
+  display: flex;
+  min-height: calc(100vh - 78px);
+}
+
+.sidebar {
+  width: 220px;
+  background: #fff;
+  border-right: 1px solid var(--border);
+  padding: 16px;
+}
+
+.nav {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  margin-bottom: 8px;
+}
+
+.nav.active {
+  background: #e8f1ff;
+  color: var(--primary);
+}
+
+.content {
+  flex: 1;
+  padding: 24px;
+  overflow: auto;
+}
+
+.panel {
+  display: none;
+}
+
+.panel.active {
+  display: block;
+}
+
+.toolbar {
+  display: flex;
+  gap: 12px;
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.check-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--primary);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.check-card.ok {
+  border-left-color: var(--success);
+}
+
+.check-card.fail {
+  border-left-color: var(--danger);
+}
+
+.check-card h4 {
+  margin: 0 0 8px;
+}
+
+.check-card p {
+  margin: 4px 0;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+  margin: 12px 0;
+}
+
+input, select, textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+  background: #fff;
+  margin-top: 6px;
+}
+
+textarea {
+  min-height: 160px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+#configEditor {
+  min-height: 620px;
+}
+
+#promptPreview {
+  min-height: 280px;
+}
+
+.log {
+  background: #0b1020;
+  color: #d7e3ff;
+  border-radius: 12px;
+  padding: 16px;
+  min-height: 240px;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+
+.hint {
+  color: var(--muted);
+}

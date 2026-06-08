@@ -1,0 +1,20 @@
+[
+  {
+    "taskId": "TASK-001",
+    "taskType": "PM_INTAKE",
+    "command": "/ht-pm intake",
+    "title": "供应商资质到期提醒需求录入",
+    "changeCode": "CHG-202605-SUPPLIER-CERT-REMIND",
+    "requirementId": "REQ-SUP-001-v1",
+    "description": "业务部门提出：供应商资质证书到期后无人提醒，希望提前 30 天通知采购负责人。"
+  },
+  {
+    "taskId": "TASK-002",
+    "taskType": "DEV_IMPLEMENT",
+    "command": "/ht-dev",
+    "title": "供应商管理核心功能实现",
+    "changeCode": "CHG-202605-SUPPLIER-MGMT",
+    "requirementId": "REQ-SUP-002-v1",
+    "description": "基于 AC 和架构 checklist，实现供应商管理前后端核心能力。"
+  }
+]
