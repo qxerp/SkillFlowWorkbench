@@ -1,0 +1,23 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const { getWorker, listWorkers, workerForTaskType } = require("../src/main/services/workerService");
+
+test("listWorkers returns default PM BA architect dev and tester workers", () => {
+  const workers = listWorkers({});
+
+  assert.deepEqual(workers.map((worker) => worker.id), ["pm", "ba", "architect", "dev", "tester"]);
+  assert.equal(workers.find((worker) => worker.id === "ba").command, "/ht-ba");
+  assert.equal(workers.find((worker) => worker.id === "dev").taskTypes.includes("DEV_IMPLEMENT"), true);
+});
+
+test("getWorker returns a single worker and rejects unknown workers", () => {
+  assert.equal(getWorker({}, "tester").name, "Tester 数字员工");
+  assert.throws(() => getWorker({}, "missing"), /Worker not found: missing/);
+});
+
+test("workerForTaskType maps orchestration task types to workers", () => {
+  assert.equal(workerForTaskType({}, "PM_INTAKE").id, "pm");
+  assert.equal(workerForTaskType({}, "ARCH_DESIGN").id, "architect");
+  assert.equal(workerForTaskType({}, "TEST_DESIGN").id, "tester");
+});
