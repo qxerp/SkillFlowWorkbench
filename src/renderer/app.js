@@ -14,6 +14,8 @@ let adminStatusFilter = "ongoing";
 let adminWorkspaceMode = "edit";
 let sessionMessages = [];
 let versionModalMode = "create";
+let currentOrchestrationPlan = null;
+let currentOrchestrationNodeId = "";
 
 function $(id) {
   return document.getElementById(id);
@@ -43,7 +45,12 @@ function statusLabel(status) {
     done: "完成",
     draft: "草稿",
     missing: "缺失",
-    blocked: "阻塞"
+    blocked: "阻塞",
+    pending: "待执行",
+    running: "执行中",
+    completed: "完成",
+    failed: "失败",
+    awaiting_approval: "待确认"
   };
   return labels[status] || status || "-";
 }
@@ -631,6 +638,7 @@ function renderVersionDetail() {
       <p>${escapeHtml(currentVersion.goals || "暂无版本目标")}</p>
       <div class="toolbar">
         <button id="detailAddVersionBtn">基于此版本新增</button>
+        <button id="buildVersionPlanBtn" class="secondary-button">PM 推进本版本</button>
         <button id="detailDeleteVersionBtn" class="danger-button">删除版本</button>
       </div>
     </div>
@@ -638,6 +646,14 @@ function renderVersionDetail() {
   `;
 
   $("detailAddVersionBtn")?.addEventListener("click", () => openVersionModal("create", suggestVersionFrom(currentVersion)));
+  $("buildVersionPlanBtn")?.addEventListener("click", async () => {
+    const firstChange = currentVersion.changes.find((change) => change.changeCode);
+    if (!firstChange) {
+      alert("当前版本没有可推进的 Change。");
+      return;
+    }
+    await buildPlanForChange(firstChange.changeCode);
+  });
   $("detailDeleteVersionBtn")?.addEventListener("click", () => deleteVersionWithConfirm(currentVersion.version));
 
   target.querySelectorAll(".version-change-card").forEach((button) => {
@@ -857,6 +873,7 @@ function renderStageDetail() {
         <p class="hint">生成任务后会填充到“任务执行”页，可继续预览 Prompt 或直接运行 Claude Code。</p>
         <div class="toolbar">
           <button id="useStageTaskBtn">进入任务执行</button>
+          <button id="buildChangePlanBtn" class="secondary-button">PM 指挥推进</button>
           <button id="openTaskPanelBtn" class="secondary-button">打开任务页</button>
         </div>
       </div>
@@ -884,6 +901,9 @@ function renderChangeDetail() {
   });
 
   $("useStageTaskBtn")?.addEventListener("click", () => useStageTask(true));
+  $("buildChangePlanBtn")?.addEventListener("click", () => {
+    buildPlanForChange(currentChange.changeCode).catch((error) => log(`生成 PM 任务链失败：${error.message}`));
+  });
   $("openTaskPanelBtn")?.addEventListener("click", () => activatePanel("tasks"));
 }
 
@@ -910,8 +930,182 @@ async function useStageTask(openTaskPanel = false) {
   }
 }
 
+function approvalLabel(node) {
+  if (!node?.requiresApproval) return "无需确认";
+  if (node.approvalStatus === "approved") return "已确认";
+  if (node.approvalStatus === "pending") return "待人工确认";
+  return "待执行后确认";
+}
+
+function nodeCanRun(plan, node) {
+  if (!plan || !node || node.status !== "pending") return false;
+  const blockingApproval = plan.nodes.some((item) => {
+    return item.status === "completed" && item.requiresApproval && item.approvalStatus !== "approved";
+  });
+  if (blockingApproval) return false;
+  return plan.nodes.find((item) => item.status === "pending")?.id === node.id;
+}
+
+function nodeCanApprove(node) {
+  return !!node && node.status === "completed" && node.requiresApproval && node.approvalStatus !== "approved";
+}
+
+async function fillTaskFromNode(node) {
+  if (!node?.task) return;
+  $("taskType").value = node.taskType || node.task.taskType || "";
+  $("taskCommand").value = node.command || node.task.command || "";
+  $("changeCode").value = node.task.changeCode || currentOrchestrationPlan?.targetId || "";
+  $("requirementId").value = node.task.requirementId || currentOrchestrationPlan?.requirementId || "";
+  $("taskOperator").value = node.workerId || "";
+  $("taskDescription").value = node.task.description || node.task.title || "";
+  config = safeParseConfig();
+  $("promptPreview").value = await window.skillflow.buildPrompt(config, node.task);
+}
+
+async function renderOrchestrationPlan(plan) {
+  currentOrchestrationPlan = plan;
+  const panel = $("orchestrationPanel");
+  const list = $("orchestrationNodeList");
+  const hint = $("orchestrationHint");
+  const title = $("orchestrationTitle");
+  panel.classList.remove("hidden");
+  title.textContent = `PM 任务链：${plan.targetId}`;
+  hint.textContent = `计划 ${plan.id} · ${statusLabel(plan.status)} · ${plan.nodes.length} 个节点`;
+
+  if (!plan.nodes.length) {
+    currentOrchestrationNodeId = "";
+    list.innerHTML = `<div class="empty-state">当前 Change 没有待推进阶段。</div>`;
+    await renderOrchestrationNodeDetail();
+    return;
+  }
+
+  const nextNode = plan.nodes.find((node) => nodeCanRun(plan, node));
+  if (!currentOrchestrationNodeId || !plan.nodes.some((node) => node.id === currentOrchestrationNodeId)) {
+    currentOrchestrationNodeId = nextNode?.id || plan.nodes[0].id;
+  }
+
+  list.innerHTML = plan.nodes.map((node, index) => `
+    <button class="orchestration-node ${node.id === currentOrchestrationNodeId ? "active" : ""} ${escapeHtml(node.status)}" data-node-id="${escapeHtml(node.id)}">
+      <span class="node-index">${index + 1}</span>
+      <span>
+        <strong>${escapeHtml(node.workerName || node.workerId)}</strong>
+        <small>${escapeHtml(node.command || node.taskType)}</small>
+      </span>
+      <em>${escapeHtml(statusLabel(node.status))}</em>
+    </button>
+  `).join("");
+
+  list.querySelectorAll(".orchestration-node").forEach((button) => {
+    button.addEventListener("click", async () => {
+      currentOrchestrationNodeId = button.dataset.nodeId;
+      await renderOrchestrationPlan(currentOrchestrationPlan);
+    });
+  });
+
+  await renderOrchestrationNodeDetail();
+}
+
+async function renderOrchestrationNodeDetail() {
+  const target = $("orchestrationNodeDetail");
+  const runButton = $("runOrchestrationNodeBtn");
+  const approveButton = $("approveOrchestrationNodeBtn");
+  const plan = currentOrchestrationPlan;
+  const node = plan?.nodes.find((item) => item.id === currentOrchestrationNodeId);
+
+  if (!plan || !node) {
+    target.className = "orchestration-node-detail empty-state";
+    target.textContent = "请选择任务链节点。";
+    runButton.disabled = true;
+    approveButton.disabled = true;
+    return;
+  }
+
+  target.className = "orchestration-node-detail";
+  target.innerHTML = `
+    <div class="node-detail-header">
+      <div>
+        <h3>${escapeHtml(node.workerName || node.workerId)}</h3>
+        <p class="hint">${escapeHtml(node.task?.title || node.taskType)} · ${escapeHtml(node.command)}</p>
+      </div>
+      <span class="status-pill ${escapeHtml(node.status)}">${escapeHtml(statusLabel(node.status))}</span>
+    </div>
+    <div class="node-meta-grid">
+      <p><strong>确认边界</strong><span>${escapeHtml(approvalLabel(node))}</span></p>
+      <p><strong>Diff 审查</strong><span>${node.requiresDiffReview ? "需要" : "不需要"}</span></p>
+      <p><strong>缺失产物</strong><span>${escapeHtml((node.missingArtifacts || []).join(", ") || "无")}</span></p>
+      <p><strong>预期产物</strong><span>${escapeHtml((node.expectedOutputs || []).join(", ") || "无")}</span></p>
+    </div>
+    <pre>${escapeHtml(node.task?.description || "")}</pre>
+  `;
+  runButton.disabled = !nodeCanRun(plan, node);
+  approveButton.disabled = !nodeCanApprove(node);
+  await fillTaskFromNode(node);
+}
+
+async function buildPlanForChange(changeCode) {
+  if (!changeCode) return;
+  config = safeParseConfig();
+  const plan = await window.skillflow.buildOrchestrationPlan(config, {
+    targetType: "change",
+    targetId: changeCode,
+    goal: `由 PM 指挥数字员工推进 ${changeCode}`
+  });
+  currentOrchestrationNodeId = "";
+  activatePanel("tasks");
+  await renderOrchestrationPlan(plan);
+  log(`已生成 PM 任务链：${plan.id}`);
+}
+
+async function runCurrentOrchestrationNode() {
+  if (!currentOrchestrationPlan || !currentOrchestrationNodeId) {
+    alert("请先生成并选择一个任务链节点。");
+    return;
+  }
+  config = safeParseConfig();
+  $("logOutput").textContent = "";
+  const runningNodeId = currentOrchestrationNodeId;
+  log(`开始执行任务链节点：${runningNodeId}`);
+  const updatedPlan = await window.skillflow.runOrchestrationNode(config, currentOrchestrationPlan.id, runningNodeId);
+  currentOrchestrationPlan = updatedPlan;
+  const nextNode = updatedPlan.nodes.find((node) => nodeCanRun(updatedPlan, node));
+  currentOrchestrationNodeId = nextNode?.id || runningNodeId;
+  await renderOrchestrationPlan(updatedPlan);
+  await refreshDiffForCurrentRepo();
+  log(`任务链节点执行结束：${runningNodeId}`);
+}
+
+async function approveCurrentOrchestrationNode() {
+  if (!currentOrchestrationPlan || !currentOrchestrationNodeId) {
+    alert("请先选择需要确认的任务链节点。");
+    return;
+  }
+  config = safeParseConfig();
+  const approvedNodeId = currentOrchestrationNodeId;
+  const updatedPlan = await window.skillflow.approveOrchestrationNode(config, currentOrchestrationPlan.id, approvedNodeId);
+  currentOrchestrationPlan = updatedPlan;
+  const nextNode = updatedPlan.nodes.find((node) => nodeCanRun(updatedPlan, node));
+  currentOrchestrationNodeId = nextNode?.id || approvedNodeId;
+  await renderOrchestrationPlan(updatedPlan);
+  log(`已确认任务链节点：${approvedNodeId}`);
+}
+
+async function refreshDiffForCurrentRepo() {
+  const repoId = $("gitRepoSelect")?.value;
+  if (!repoId) return;
+  const result = await window.skillflow.getRepoDiff(config, repoId);
+  $("diffOutput").textContent = result.stdout || result.stderr || "无差异";
+}
+
 $("refreshChangesBtn").addEventListener("click", () => {
   refreshChangesWithPull().catch((error) => log(`刷新流水线失败：${error.message}`));
+});
+
+$("runOrchestrationNodeBtn")?.addEventListener("click", () => {
+  runCurrentOrchestrationNode().catch((error) => log(`任务链执行失败：${error.message}`));
+});
+
+$("approveOrchestrationNodeBtn")?.addEventListener("click", () => {
+  approveCurrentOrchestrationNode().catch((error) => log(`任务链确认失败：${error.message}`));
 });
 
 $("refreshVersionsBtn").addEventListener("click", () => {

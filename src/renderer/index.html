@@ -116,6 +116,23 @@
 
       <section id="tasks" class="panel">
         <h2>任务执行</h2>
+        <div id="orchestrationPanel" class="orchestration-panel hidden">
+          <div class="orchestration-heading">
+            <div>
+              <h3 id="orchestrationTitle">任务链</h3>
+              <p id="orchestrationHint" class="hint"></p>
+            </div>
+            <div class="toolbar compact-toolbar">
+              <button id="runOrchestrationNodeBtn">执行当前节点</button>
+              <button id="approveOrchestrationNodeBtn" class="secondary-button">确认继续</button>
+            </div>
+          </div>
+          <div class="orchestration-layout">
+            <div id="orchestrationNodeList" class="orchestration-node-list"></div>
+            <div id="orchestrationNodeDetail" class="orchestration-node-detail empty-state">请选择任务链节点。</div>
+          </div>
+        </div>
+
         <div class="form-grid">
           <label>任务类型
             <select id="taskType">
