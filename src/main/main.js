@@ -1,13 +1,29 @@
 const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("path");
 
-const { loadConfig, saveConfig, getDefaultConfig } = require("./services/configStore");
+const { loadConfig, loadProjectRegistry, saveConfig, saveProjectConfig, switchActiveProject, updateProjectStatus, getDefaultConfig } = require("./services/configStore");
 const { validateWorkspace } = require("./services/workspaceService");
-const { cloneRepo, pullRepo, getRepoStatuses, getRepoDiff, commitRepo } = require("./services/gitService");
+const { cloneRepo, pullRepo, getRepoStatuses, getRepoDiff, commitRepo, syncWorkspaceRepositories } = require("./services/gitService");
 const { syncSkillRepository } = require("./services/skillService");
 const { buildPrompt } = require("./services/promptBuilder");
 const { runClaude } = require("./services/claudeRunner");
 const { checkCommands } = require("./services/systemCheck");
+const { buildStageTask, getChangeDetail, listChanges } = require("./services/changeService");
+const { deleteVersion, getVersionDetail, listVersions, upsertVersion } = require("./services/versionService");
+const { setAdminPassword, verifyAdminPassword } = require("./services/adminService");
+const { listExecutionLogs, recordExecutionLog } = require("./services/auditService");
+const { getWorker, listWorkers } = require("./services/workerService");
+const { getProductLinePackage, inspectProjectFit } = require("./services/productLineService");
+const {
+  approveNode,
+  buildPlan,
+  getPlan,
+  markNodeCompleted,
+  markNodeStarted,
+  nextRunnableNode,
+  savePlan,
+  summarizeRun
+} = require("./services/orchestrationService");
 
 let mainWindow;
 
@@ -61,6 +77,37 @@ ipcMain.handle("config:save", async (_event, config) => {
   return { ok: true };
 });
 
+ipcMain.handle("projects:list", async () => {
+  return loadProjectRegistry();
+});
+
+ipcMain.handle("projects:switch", async (_event, projectCode) => {
+  return switchActiveProject(projectCode);
+});
+
+ipcMain.handle("projects:setStatus", async (_event, { projectCode, status }) => {
+  return updateProjectStatus(projectCode, status);
+});
+
+ipcMain.handle("projects:save", async (_event, { projectConfig, makeActive }) => {
+  return saveProjectConfig(projectConfig, makeActive);
+});
+
+ipcMain.handle("admin:verify", async (_event, { config, password }) => {
+  const hash = config?.admin?.passwordHash;
+  return { ok: hash ? verifyAdminPassword(hash, password) : password === "admin" };
+});
+
+ipcMain.handle("admin:setPassword", async (_event, { config, password }) => {
+  const nextConfig = setAdminPassword(config, password);
+  saveConfig(nextConfig);
+  return { ok: true, config: nextConfig };
+});
+
+ipcMain.handle("audit:list", async (_event, { config, filters }) => {
+  return listExecutionLogs(config, filters || {});
+});
+
 ipcMain.handle("workspace:validate", async (_event, config) => {
   return validateWorkspace(config);
 });
@@ -93,15 +140,133 @@ ipcMain.handle("skills:sync", async (_event, config) => {
   return syncSkillRepository(config);
 });
 
+ipcMain.handle("changes:list", async (_event, config) => {
+  return listChanges(config);
+});
+
+ipcMain.handle("changes:refresh", async (_event, config) => {
+  const sync = await syncWorkspaceRepositories(config);
+  const changes = listChanges(config);
+  return { ok: sync.ok, sync, changes };
+});
+
+ipcMain.handle("changes:get", async (_event, { config, changeCode }) => {
+  return getChangeDetail(config, changeCode);
+});
+
+ipcMain.handle("changes:buildStageTask", async (_event, { config, changeCode, stageId }) => {
+  return buildStageTask(config, changeCode, stageId);
+});
+
+ipcMain.handle("versions:list", async (_event, config) => {
+  return listVersions(config);
+});
+
+ipcMain.handle("versions:get", async (_event, { config, versionCode }) => {
+  return getVersionDetail(config, versionCode);
+});
+
+ipcMain.handle("versions:upsert", async (_event, { config, version }) => {
+  return upsertVersion(config, version);
+});
+
+ipcMain.handle("versions:delete", async (_event, { config, versionCode }) => {
+  return deleteVersion(config, versionCode);
+});
+
+ipcMain.handle("workers:list", async (_event, config) => {
+  return listWorkers(config);
+});
+
+ipcMain.handle("workers:get", async (_event, { config, workerId }) => {
+  return getWorker(config, workerId);
+});
+
+ipcMain.handle("productLine:get", async (_event, config) => {
+  return getProductLinePackage(config);
+});
+
+ipcMain.handle("productLine:inspect", async (_event, config) => {
+  return inspectProjectFit(config);
+});
+
+ipcMain.handle("orchestration:buildPlan", async (_event, { config, target }) => {
+  return savePlan(config, buildPlan(config, target));
+});
+
+ipcMain.handle("orchestration:getPlan", async (_event, { config, planId }) => {
+  return getPlan(config, planId);
+});
+
+ipcMain.handle("orchestration:approveNode", async (_event, { config, planId, nodeId }) => {
+  return approveNode(config, planId, nodeId);
+});
+
+ipcMain.handle("orchestration:summarize", async (_event, { config, planId }) => {
+  return summarizeRun(config, planId);
+});
+
+ipcMain.handle("orchestration:nextNode", async (_event, { config, planId }) => {
+  return nextRunnableNode(getPlan(config, planId));
+});
+
+ipcMain.handle("orchestration:runNode", async (_event, { config, planId, nodeId }) => {
+  const plan = getPlan(config, planId);
+  const node = plan.nodes.find((item) => item.id === nodeId);
+  if (!node) throw new Error(`Orchestration node not found: ${nodeId}`);
+
+  const nextNode = nextRunnableNode(plan);
+  if (!nextNode || nextNode.id !== nodeId) {
+    throw new Error(`Node is not runnable: ${nodeId}`);
+  }
+
+  markNodeStarted(config, plan, nodeId);
+
+  const prompt = buildPrompt(config, node.task);
+  const result = await runClaude(config, prompt, {
+    onData: (chunk) => mainWindow.webContents.send("claude:output", chunk),
+    onError: (chunk) => mainWindow.webContents.send("claude:output", chunk)
+  });
+  const updatedPlan = markNodeCompleted(config, getPlan(config, planId), nodeId, result);
+
+  recordExecutionLog(config, {
+    operator: node.task.operator || "pm",
+    taskType: node.taskType,
+    command: node.command,
+    changeCode: node.task.changeCode,
+    requirementId: node.task.requirementId,
+    planId,
+    nodeId,
+    workerId: node.workerId,
+    ok: result.ok,
+    code: result.code,
+    summary: result.ok ? "Orchestration node completed." : (result.stderr || "Orchestration node failed.").slice(0, 500)
+  });
+
+  return updatedPlan;
+});
+
 ipcMain.handle("prompt:build", async (_event, { config, task }) => {
   return buildPrompt(config, task);
 });
 
 ipcMain.handle("claude:run", async (_event, { config, task }) => {
   const prompt = buildPrompt(config, task);
-
-  return runClaude(config, prompt, {
+  const result = await runClaude(config, prompt, {
     onData: (chunk) => mainWindow.webContents.send("claude:output", chunk),
     onError: (chunk) => mainWindow.webContents.send("claude:output", chunk)
   });
+
+  recordExecutionLog(config, {
+    operator: task.operator,
+    taskType: task.taskType,
+    command: task.command,
+    changeCode: task.changeCode,
+    requirementId: task.requirementId,
+    ok: result.ok,
+    code: result.code,
+    summary: result.ok ? "Claude Code execution completed." : (result.stderr || "Claude Code execution failed.").slice(0, 500)
+  });
+
+  return result;
 });
