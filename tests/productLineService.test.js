@@ -146,6 +146,68 @@ test("getProductLinePackage derives default specs and template paths from direct
   assert.equal(fit.assets.changeTemplates.path, "custom/changes/_template");
 });
 
+test("getProductLinePackage normalizes sharedSkillsDir backslashes", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-product-line-backslash-"));
+  fs.mkdirSync(path.join(root, ".claude", "commands"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".claude", "commands", "ht-ba.md"), "# BA command\n", "utf-8");
+
+  const config = {
+    workspace: { rootDir: root },
+    productLine: {
+      sharedSkillsDir: ".claude\\commands"
+    }
+  };
+  const productLine = getProductLinePackage(config);
+  const fit = inspectProjectFit(config);
+
+  assert.equal(productLine.sharedSkillsDir, ".claude/commands");
+  assert.equal(fit.package.sharedSkillsDir, ".claude/commands");
+  assert.equal(fit.assets.commands.path, ".claude/commands");
+  assert.deepEqual(fit.assets.commands.files, [".claude/commands/ht-ba.md"]);
+});
+
+test("inspectProjectFit falls back for missing custom standards positions", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-product-line-short-standards-"));
+  const dirs = [
+    ".claude/commands",
+    "custom/architecture",
+    "docs/ai-workflow",
+    "specs/product",
+    "specs/changes/_template"
+  ];
+
+  for (const dir of dirs) {
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+  }
+
+  fs.writeFileSync(path.join(root, ".claude", "commands", "ht-ba.md"), "# BA command\n", "utf-8");
+  fs.writeFileSync(path.join(root, "custom", "architecture", "arch.md"), "# Custom architecture\n", "utf-8");
+  fs.writeFileSync(path.join(root, "docs", "ai-workflow", "workflow.md"), "# Workflow\n", "utf-8");
+  fs.writeFileSync(path.join(root, "specs", "product", "product.md"), "# Product\n", "utf-8");
+
+  const fit = inspectProjectFit({
+    workspace: { rootDir: root },
+    productLine: {
+      standards: ["custom/architecture"]
+    }
+  });
+
+  assert.deepEqual(Object.keys(fit.assets), [
+    "commands",
+    "architecture",
+    "workflowDocs",
+    "productSpecs",
+    "changeTemplates"
+  ]);
+  assert.equal(fit.ok, true);
+  assert.equal(fit.assets.architecture.path, "custom/architecture");
+  assert.equal(fit.assets.workflowDocs.path, "docs/ai-workflow");
+  assert.equal(fit.assets.productSpecs.path, "specs/product");
+  assert.equal(fit.assets.workflowDocs.count, 1);
+  assert.equal(fit.assets.productSpecs.count, 1);
+  assert.equal(fit.assets.changeTemplates.exists, true);
+});
+
 test("getProductLinePackage clones product line array settings", () => {
   const standards = ["custom/architecture", "custom/workflow", "custom/product"];
   const templates = ["custom/templates/change"];

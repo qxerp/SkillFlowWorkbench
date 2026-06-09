@@ -11,11 +11,21 @@ const DEFAULT_SPECS_DIR = "specs";
 const DEFAULT_CHANGES_DIR = "specs/changes";
 
 function normalizeRelative(filePath) {
-  return filePath.split(path.sep).join("/");
+  return String(filePath).replace(/[\\/]+/g, "/");
 }
 
 function joinRelative(...parts) {
   return normalizeRelative(path.join(...parts));
+}
+
+function defaultProductLinePaths(config = {}) {
+  const directories = config.directories || {};
+  return {
+    architectureDocs: directories.architectureDocs || DEFAULT_ARCHITECTURE_DOCS_DIR,
+    workflowDocs: DEFAULT_WORKFLOW_DOCS_DIR,
+    productSpecs: joinRelative(directories.specs || DEFAULT_SPECS_DIR, "product"),
+    changeTemplate: joinRelative(directories.changes || DEFAULT_CHANGES_DIR, "_template")
+  };
 }
 
 function productLineConfig(config) {
@@ -25,23 +35,21 @@ function productLineConfig(config) {
 function getProductLinePackage(config = {}) {
   const productLine = productLineConfig(config);
   const directories = config.directories || {};
-  const architectureDocs = directories.architectureDocs || DEFAULT_ARCHITECTURE_DOCS_DIR;
-  const productSpecs = joinRelative(directories.specs || DEFAULT_SPECS_DIR, "product");
-  const changeTemplate = joinRelative(directories.changes || DEFAULT_CHANGES_DIR, "_template");
+  const defaults = defaultProductLinePaths(config);
   const standards = productLine.standards || [
-    architectureDocs,
-    DEFAULT_WORKFLOW_DOCS_DIR,
-    productSpecs
+    defaults.architectureDocs,
+    defaults.workflowDocs,
+    defaults.productSpecs
   ];
-  const templates = productLine.templates || [changeTemplate];
+  const templates = productLine.templates || [defaults.changeTemplate];
   const adaptationRules = productLine.adaptationRules || [];
 
   return {
     id: productLine.id || DEFAULT_ID,
     name: productLine.name || DEFAULT_NAME,
-    sharedSkillsDir: productLine.sharedSkillsDir || directories.commands || DEFAULT_COMMANDS_DIR,
-    standards: [...standards],
-    templates: [...templates],
+    sharedSkillsDir: normalizeRelative(productLine.sharedSkillsDir || directories.commands || DEFAULT_COMMANDS_DIR),
+    standards: standards.map(normalizeRelative),
+    templates: templates.map(normalizeRelative),
     adaptationRules: [...adaptationRules]
   };
 }
@@ -74,8 +82,11 @@ function inspectProjectFit(config = {}) {
   if (!root) throw new Error("Workspace root is not configured.");
 
   const pack = getProductLinePackage(config);
-  const [architectureDocs, workflowDocs, productSpecs] = pack.standards;
-  const changeTemplate = pack.templates[0];
+  const defaults = defaultProductLinePaths(config);
+  const architectureDocs = pack.standards[0] || defaults.architectureDocs;
+  const workflowDocs = pack.standards[1] || defaults.workflowDocs;
+  const productSpecs = pack.standards[2] || defaults.productSpecs;
+  const changeTemplate = pack.templates[0] || defaults.changeTemplate;
   const changeTemplatePath = normalizeRelative(changeTemplate);
   const changeTemplateAbsolutePath = path.resolve(root, changeTemplate);
   const changeTemplates = {
