@@ -26,6 +26,7 @@ const {
 } = require("./services/orchestrationService");
 
 let mainWindow;
+let adminAuthorized = false;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -95,16 +96,22 @@ ipcMain.handle("projects:save", async (_event, { projectConfig, makeActive }) =>
 
 ipcMain.handle("admin:verify", async (_event, { config, password }) => {
   const hash = config?.admin?.passwordHash;
-  return { ok: hash ? verifyAdminPassword(hash, password) : password === "admin" };
+  const ok = hash ? verifyAdminPassword(hash, password) : password === "admin";
+  if (ok) adminAuthorized = true;
+  return { ok };
 });
 
 ipcMain.handle("admin:setPassword", async (_event, { config, password }) => {
   const nextConfig = setAdminPassword(config, password);
   saveConfig(nextConfig);
+  adminAuthorized = true;
   return { ok: true, config: nextConfig };
 });
 
 ipcMain.handle("audit:list", async (_event, { config, filters }) => {
+  if (!adminAuthorized) {
+    throw new Error("Admin authorization required.");
+  }
   return listExecutionLogs(config, filters || {});
 });
 

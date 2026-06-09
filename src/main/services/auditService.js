@@ -35,6 +35,14 @@ function recordExecutionLog(config, entry) {
   return record;
 }
 
+function parseExecutionLogLine(line) {
+  try {
+    return JSON.parse(line);
+  } catch (_error) {
+    return null;
+  }
+}
+
 function listExecutionLogs(config, filters = {}) {
   const filePath = executionLogPath(config);
   if (!fs.existsSync(filePath)) return [];
@@ -43,7 +51,8 @@ function listExecutionLogs(config, filters = {}) {
     .readFileSync(filePath, "utf-8")
     .split(/\r?\n/)
     .filter(Boolean)
-    .map((line) => JSON.parse(line))
+    .map(parseExecutionLogLine)
+    .filter(Boolean)
     .filter((record) => !filters.projectCode || record.projectCode === filters.projectCode)
     .filter((record) => !filters.operator || record.operator === filters.operator)
     .filter((record) => !filters.changeCode || record.changeCode === filters.changeCode)
