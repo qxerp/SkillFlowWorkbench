@@ -134,8 +134,10 @@ test("summarizeRun reports counts and blocks after failures", () => {
     goal: "Summarize"
   }));
 
+  plan = markNodeStarted(config, plan, "node-pm_plan");
   plan = markNodeCompleted(config, plan, "node-pm_plan", { ok: true });
   plan = approveNode(config, plan, "node-pm_plan");
+  plan = markNodeStarted(config, plan, "node-ba_design");
   plan = markNodeCompleted(config, plan, "node-ba_design", { ok: false, error: "bad output" });
 
   assert.equal(plan.status, "blocked");
@@ -155,6 +157,56 @@ test("summarizeRun reports counts and blocks after failures", () => {
     failedNodes: 1,
     nextNodeId: null
   });
+});
+
+test("markNodeCompleted rejects pending nodes", () => {
+  const { config } = makeWorkspace();
+  const plan = savePlan(config, buildPlan(config, {
+    targetType: "change",
+    targetId: "CHG-202606-DEMO",
+    goal: "Completion gates"
+  }));
+
+  assert.throws(
+    () => markNodeCompleted(config, plan, "node-pm_plan", { ok: true }),
+    /Node is not running: node-pm_plan/
+  );
+});
+
+test("markNodeCompleted rejects completion past pending approval", () => {
+  const { config } = makeWorkspace();
+  let plan = savePlan(config, buildPlan(config, {
+    targetType: "change",
+    targetId: "CHG-202606-DEMO",
+    goal: "Approval gate"
+  }));
+
+  plan = markNodeStarted(config, plan, "node-pm_plan");
+  plan = markNodeCompleted(config, plan, "node-pm_plan", { ok: true });
+  plan.nodes.find((node) => node.id === "node-ba_design").status = "running";
+
+  assert.throws(
+    () => markNodeCompleted(config, plan, "node-ba_design", { ok: true }),
+    /Node is not completable: node-ba_design/
+  );
+});
+
+test("markNodeCompleted rejects completion after the plan is blocked", () => {
+  const { config } = makeWorkspace();
+  let plan = savePlan(config, buildPlan(config, {
+    targetType: "change",
+    targetId: "CHG-202606-DEMO",
+    goal: "Blocked gate"
+  }));
+
+  plan = markNodeStarted(config, plan, "node-pm_plan");
+  plan = markNodeCompleted(config, plan, "node-pm_plan", { ok: false });
+  plan.nodes.find((node) => node.id === "node-ba_design").status = "running";
+
+  assert.throws(
+    () => markNodeCompleted(config, plan, "node-ba_design", { ok: true }),
+    new RegExp(`Plan is blocked: ${plan.id}`)
+  );
 });
 
 test("run events capture lifecycle types and worker ids", () => {

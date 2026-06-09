@@ -81,6 +81,22 @@ function recomputePlanStatus(plan) {
   return "running";
 }
 
+function hasBlockedNodeOtherThan(plan, nodeId) {
+  return plan.nodes.some((node) => {
+    return node.id !== nodeId && (node.status === "failed" || node.status === "blocked");
+  });
+}
+
+function hasPendingEarlierApproval(plan, nodeId) {
+  for (const node of plan.nodes) {
+    if (node.id === nodeId) return false;
+    if (node.status === "completed" && node.requiresApproval && node.approvalStatus !== "approved") {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildPlan(config, target) {
   const targetType = target?.targetType || "missing";
   if (targetType !== "change") {
@@ -173,6 +189,16 @@ function markNodeStarted(config, planOrId, nodeId) {
 function markNodeCompleted(config, planOrId, nodeId, result = {}) {
   const plan = readPlan(config, planOrId);
   const node = findNode(plan, nodeId);
+  if (node.status !== "running") {
+    throw new Error(`Node is not running: ${nodeId}`);
+  }
+  if (hasBlockedNodeOtherThan(plan, nodeId)) {
+    throw new Error(`Plan is blocked: ${plan.id}`);
+  }
+  if (hasPendingEarlierApproval(plan, nodeId)) {
+    throw new Error(`Node is not completable: ${nodeId}`);
+  }
+
   node.status = result.ok === false ? "failed" : "completed";
   node.result = result;
   if (node.status === "completed" && node.requiresApproval) {
