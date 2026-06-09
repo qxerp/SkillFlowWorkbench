@@ -22,18 +22,21 @@ function getProductLinePackage(config = {}) {
   const productLine = productLineConfig(config);
   const directories = config.directories || {};
   const architectureDocs = directories.architectureDocs || DEFAULT_ARCHITECTURE_DOCS_DIR;
+  const standards = productLine.standards || [
+    architectureDocs,
+    DEFAULT_WORKFLOW_DOCS_DIR,
+    DEFAULT_PRODUCT_SPECS_DIR
+  ];
+  const templates = productLine.templates || [DEFAULT_CHANGE_TEMPLATE_DIR];
+  const adaptationRules = productLine.adaptationRules || [];
 
   return {
     id: productLine.id || DEFAULT_ID,
     name: productLine.name || DEFAULT_NAME,
     sharedSkillsDir: productLine.sharedSkillsDir || directories.commands || DEFAULT_COMMANDS_DIR,
-    standards: productLine.standards || [
-      architectureDocs,
-      DEFAULT_WORKFLOW_DOCS_DIR,
-      DEFAULT_PRODUCT_SPECS_DIR
-    ],
-    templates: productLine.templates || [DEFAULT_CHANGE_TEMPLATE_DIR],
-    adaptationRules: productLine.adaptationRules || []
+    standards: [...standards],
+    templates: [...templates],
+    adaptationRules: [...adaptationRules]
   };
 }
 
@@ -65,10 +68,7 @@ function inspectProjectFit(config = {}) {
   if (!root) throw new Error("Workspace root is not configured.");
 
   const productLine = getProductLinePackage(config);
-  const directories = config.directories || {};
-  const architectureDocs = directories.architectureDocs || DEFAULT_ARCHITECTURE_DOCS_DIR;
-  const workflowDocs = directories.workflowDocs || DEFAULT_WORKFLOW_DOCS_DIR;
-  const productSpecs = directories.productSpecs || DEFAULT_PRODUCT_SPECS_DIR;
+  const [architectureDocs, workflowDocs, productSpecs] = productLine.standards;
   const changeTemplate = productLine.templates[0] || DEFAULT_CHANGE_TEMPLATE_DIR;
   const changeTemplatePath = normalizeRelative(changeTemplate);
   const changeTemplateAbsolutePath = path.resolve(root, changeTemplate);

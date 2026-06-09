@@ -60,3 +60,63 @@ test("inspectProjectFit reports missing change template with markdown asset coun
   assert.equal(fit.changeTemplates.exists, false);
   assert.equal(fit.changeTemplates.path, "changes/_template");
 });
+
+test("inspectProjectFit uses custom product line standards and templates", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillflow-product-line-custom-"));
+  const dirs = [
+    ".claude/commands",
+    "custom/architecture",
+    "custom/workflow",
+    "custom/product",
+    "custom/templates/change"
+  ];
+
+  for (const dir of dirs) {
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+  }
+
+  fs.writeFileSync(path.join(root, ".claude", "commands", "ht-ba.md"), "# BA command\n", "utf-8");
+  fs.writeFileSync(path.join(root, "custom", "architecture", "arch.md"), "# Custom architecture\n", "utf-8");
+  fs.writeFileSync(path.join(root, "custom", "workflow", "workflow.md"), "# Custom workflow\n", "utf-8");
+  fs.writeFileSync(path.join(root, "custom", "product", "product.md"), "# Custom product\n", "utf-8");
+
+  const fit = inspectProjectFit({
+    workspace: { rootDir: root },
+    productLine: {
+      standards: ["custom/architecture", "custom/workflow", "custom/product"],
+      templates: ["custom/templates/change"]
+    }
+  });
+
+  assert.equal(fit.ok, true);
+  assert.equal(fit.architecture.path, "custom/architecture");
+  assert.equal(fit.workflowDocs.path, "custom/workflow");
+  assert.equal(fit.productSpecs.path, "custom/product");
+  assert.deepEqual(fit.architecture.files, ["custom/architecture/arch.md"]);
+  assert.deepEqual(fit.workflowDocs.files, ["custom/workflow/workflow.md"]);
+  assert.deepEqual(fit.productSpecs.files, ["custom/product/product.md"]);
+  assert.equal(fit.changeTemplates.exists, true);
+  assert.equal(fit.changeTemplates.path, "custom/templates/change");
+});
+
+test("getProductLinePackage clones product line array settings", () => {
+  const standards = ["custom/architecture", "custom/workflow", "custom/product"];
+  const templates = ["custom/templates/change"];
+  const adaptationRules = ["keep domain terms"];
+  const config = {
+    productLine: {
+      standards,
+      templates,
+      adaptationRules
+    }
+  };
+
+  const productLine = getProductLinePackage(config);
+  productLine.standards.push("mutated/standard");
+  productLine.templates.push("mutated/template");
+  productLine.adaptationRules.push("mutated rule");
+
+  assert.deepEqual(config.productLine.standards, ["custom/architecture", "custom/workflow", "custom/product"]);
+  assert.deepEqual(config.productLine.templates, ["custom/templates/change"]);
+  assert.deepEqual(config.productLine.adaptationRules, ["keep domain terms"]);
+});
