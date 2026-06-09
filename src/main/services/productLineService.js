@@ -7,11 +7,15 @@ const DEFAULT_NAME = "CloudN 酒店产品线";
 const DEFAULT_COMMANDS_DIR = ".claude/commands";
 const DEFAULT_ARCHITECTURE_DOCS_DIR = "docs/architecture";
 const DEFAULT_WORKFLOW_DOCS_DIR = "docs/ai-workflow";
-const DEFAULT_PRODUCT_SPECS_DIR = "specs/product";
-const DEFAULT_CHANGE_TEMPLATE_DIR = "changes/_template";
+const DEFAULT_SPECS_DIR = "specs";
+const DEFAULT_CHANGES_DIR = "specs/changes";
 
 function normalizeRelative(filePath) {
   return filePath.split(path.sep).join("/");
+}
+
+function joinRelative(...parts) {
+  return normalizeRelative(path.join(...parts));
 }
 
 function productLineConfig(config) {
@@ -22,12 +26,14 @@ function getProductLinePackage(config = {}) {
   const productLine = productLineConfig(config);
   const directories = config.directories || {};
   const architectureDocs = directories.architectureDocs || DEFAULT_ARCHITECTURE_DOCS_DIR;
+  const productSpecs = joinRelative(directories.specs || DEFAULT_SPECS_DIR, "product");
+  const changeTemplate = joinRelative(directories.changes || DEFAULT_CHANGES_DIR, "_template");
   const standards = productLine.standards || [
     architectureDocs,
     DEFAULT_WORKFLOW_DOCS_DIR,
-    DEFAULT_PRODUCT_SPECS_DIR
+    productSpecs
   ];
-  const templates = productLine.templates || [DEFAULT_CHANGE_TEMPLATE_DIR];
+  const templates = productLine.templates || [changeTemplate];
   const adaptationRules = productLine.adaptationRules || [];
 
   return {
@@ -67,9 +73,9 @@ function inspectProjectFit(config = {}) {
   const root = resolveWorkspace(config);
   if (!root) throw new Error("Workspace root is not configured.");
 
-  const productLine = getProductLinePackage(config);
-  const [architectureDocs, workflowDocs, productSpecs] = productLine.standards;
-  const changeTemplate = productLine.templates[0] || DEFAULT_CHANGE_TEMPLATE_DIR;
+  const pack = getProductLinePackage(config);
+  const [architectureDocs, workflowDocs, productSpecs] = pack.standards;
+  const changeTemplate = pack.templates[0];
   const changeTemplatePath = normalizeRelative(changeTemplate);
   const changeTemplateAbsolutePath = path.resolve(root, changeTemplate);
   const changeTemplates = {
@@ -77,20 +83,22 @@ function inspectProjectFit(config = {}) {
     exists: fs.existsSync(changeTemplateAbsolutePath)
   };
 
-  const commands = listMarkdownFiles(root, productLine.sharedSkillsDir);
+  const commands = listMarkdownFiles(root, pack.sharedSkillsDir);
   const architecture = listMarkdownFiles(root, architectureDocs);
   const workflowDocsResult = listMarkdownFiles(root, workflowDocs);
   const productSpecsResult = listMarkdownFiles(root, productSpecs);
-
-  return {
-    ok: commands.count > 0 && architecture.count > 0 && productSpecsResult.count > 0 && changeTemplates.exists,
-    root,
-    productLine,
+  const assets = {
     commands,
     architecture,
     workflowDocs: workflowDocsResult,
     productSpecs: productSpecsResult,
     changeTemplates
+  };
+
+  return {
+    ok: commands.count > 0 && architecture.count > 0 && productSpecsResult.count > 0 && changeTemplates.exists,
+    package: pack,
+    assets
   };
 }
 
