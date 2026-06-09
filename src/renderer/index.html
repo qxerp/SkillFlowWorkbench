@@ -10,17 +10,23 @@
   <header class="app-header">
     <div>
       <h1>SkillFlow Workbench</h1>
-      <p>企业级 Claude Code CLI 可视化研发工作台 MVP</p>
+      <p>企业级 Claude Code CLI 可视化研发工作台</p>
     </div>
-    <button id="saveConfigBtn">保存配置</button>
+    <div class="header-actions">
+      <select id="projectSelect" title="切换项目"></select>
+      <button id="openAdminBtn" class="secondary-button">后台管理</button>
+    </div>
   </header>
 
   <main class="layout">
     <aside class="sidebar">
       <button class="nav active" data-panel="dashboard">总览</button>
-      <button class="nav" data-panel="config">管理员配置</button>
+      <button class="nav" data-panel="versions">版本管理</button>
+      <button class="nav" data-panel="pipeline">流水线</button>
       <button class="nav" data-panel="repos">仓库与技能</button>
       <button class="nav" data-panel="tasks">任务执行</button>
+      <button class="nav" data-panel="workers">数字员工</button>
+      <button class="nav" data-panel="productLine">产品线资产</button>
       <button class="nav" data-panel="git">Git 变更</button>
       <button class="nav" data-panel="logs">日志</button>
     </aside>
@@ -37,10 +43,66 @@
         <div id="validationResult" class="grid"></div>
       </section>
 
-      <section id="config" class="panel">
-        <h2>管理员配置</h2>
-        <p class="hint">MVP 使用 JSON 配置。后续可以改成表单化配置。</p>
-        <textarea id="configEditor" spellcheck="false"></textarea>
+      <section id="versions" class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>版本管理</h2>
+            <p class="hint">读取 specs/product/version-plan.md，查看版本规划和版本范围内的 Change。</p>
+          </div>
+          <button id="refreshVersionsBtn">刷新版本</button>
+        </div>
+
+        <div class="version-tree-band">
+          <h3>版本树</h3>
+          <div id="versionTree" class="version-tree"></div>
+        </div>
+        <div id="versionDetail" class="version-detail-view card empty-state">请选择一个版本查看范围。</div>
+
+        <div id="versionModal" class="modal hidden">
+          <div class="modal-content">
+            <div class="panel-heading">
+              <h3 id="versionModalTitle">新增版本</h3>
+              <button id="closeVersionModalBtn" class="secondary-button">关闭</button>
+            </div>
+            <div class="form-grid">
+              <label>版本号<input id="versionCodeInput" placeholder="V2.4" /></label>
+              <label>类型<input id="versionTypeInput" value="main" /></label>
+              <label>前序版本<input id="previousVersionInput" placeholder="V2.3" /></label>
+              <label>计划开始<input id="plannedStartInput" type="date" /></label>
+              <label>计划发布<input id="plannedReleaseInput" type="date" /></label>
+              <label>状态<input id="versionStatusInput" value="planning" /></label>
+              <label>负责人<input id="versionOwnerInput" placeholder="产品经理" /></label>
+            </div>
+            <label>版本目标<input id="versionGoalsInput" placeholder="本版本交付目标" /></label>
+            <div class="toolbar">
+              <button id="saveVersionBtn">保存版本规划</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="pipeline" class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Change 流水线</h2>
+            <p class="hint">从本地 specs/changes/CHG-* 读取需求、计划、开发、测试和评审状态。</p>
+          </div>
+          <button id="refreshChangesBtn">刷新流水线</button>
+        </div>
+
+        <div class="pipeline-layout">
+          <div>
+            <h3>Change 列表</h3>
+            <input id="changeSearch" placeholder="搜索 Change / 需求 / 阶段" />
+            <div id="changeSummary" class="list-summary"></div>
+            <div id="syncSummary" class="sync-summary"></div>
+            <div id="changeList" class="change-list"></div>
+            <div id="changePager" class="pager"></div>
+          </div>
+          <div>
+            <div id="changeDetail" class="card empty-state">请选择一个 Change 查看阶段画布。</div>
+          </div>
+        </div>
       </section>
 
       <section id="repos" class="panel">
@@ -59,21 +121,18 @@
             <select id="taskType">
               <option value="PM_INTAKE">PM_INTAKE /ht-pm intake</option>
               <option value="PM_PLAN">PM_PLAN /ht-pm plan</option>
+              <option value="PM_STATUS">PM_STATUS /ht-pm status</option>
+              <option value="PM_REVIEW">PM_REVIEW /ht-pm review</option>
               <option value="BA_DESIGN">BA_DESIGN /ht-ba</option>
               <option value="ARCH_DESIGN">ARCH_DESIGN /ht-arch</option>
               <option value="DEV_IMPLEMENT">DEV_IMPLEMENT /ht-dev</option>
               <option value="TEST_DESIGN">TEST_DESIGN /ht-tester</option>
             </select>
           </label>
-          <label>命令
-            <input id="taskCommand" value="/ht-pm intake" />
-          </label>
-          <label>Change 编号
-            <input id="changeCode" placeholder="CHG-202605-SUPPLIER" />
-          </label>
-          <label>需求编号
-            <input id="requirementId" placeholder="REQ-SUP-001-v1" />
-          </label>
+          <label>命令<input id="taskCommand" value="/ht-pm intake" /></label>
+          <label>Change 编号<input id="changeCode" placeholder="CHG-202605-SUPPLIER" /></label>
+          <label>需求编号<input id="requirementId" placeholder="REQ-SUP-001-v1" /></label>
+          <label>执行人<input id="taskOperator" placeholder="产品经理 / 开发 / 测试姓名" /></label>
         </div>
         <label>任务说明
           <textarea id="taskDescription" placeholder="请输入业务需求、任务描述、Gitee Issue 内容或无代码平台任务内容"></textarea>
@@ -86,17 +145,44 @@
 
         <h3>Prompt</h3>
         <textarea id="promptPreview" spellcheck="false"></textarea>
+        <h3>交互式会话</h3>
+        <div id="sessionTranscript" class="session-transcript"></div>
+        <label>继续输入
+          <textarea id="sessionInput" placeholder="像 CC CLI 一样继续补充要求、粘贴错误、要求继续开发或调整实现"></textarea>
+        </label>
+        <div class="toolbar">
+          <button id="sendSessionBtn">发送并生成 Prompt</button>
+          <button id="runSessionBtn">发送并执行 Claude Code</button>
+        </div>
+      </section>
+
+      <section id="workers" class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>数字员工</h2>
+            <p class="hint">查看 PM、BA、架构、开发、测试数字员工的技能命令和输出产物。</p>
+          </div>
+          <button id="refreshWorkersBtn">刷新数字员工</button>
+        </div>
+        <div id="workerList" class="worker-grid"></div>
+      </section>
+
+      <section id="productLine" class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>产品线资产</h2>
+            <p class="hint">读取当前项目的共享技能、架构规范、产品规格和模板资产。</p>
+          </div>
+          <button id="refreshProductLineBtn">刷新资产</button>
+        </div>
+        <div id="productLineSummary" class="product-line-summary"></div>
       </section>
 
       <section id="git" class="panel">
         <h2>Git 变更</h2>
         <div class="form-grid">
-          <label>仓库
-            <select id="gitRepoSelect"></select>
-          </label>
-          <label>提交信息
-            <input id="commitMessage" value="chore: update by SkillFlow Workbench" />
-          </label>
+          <label>仓库<select id="gitRepoSelect"></select></label>
+          <label>提交信息<input id="commitMessage" value="chore: update by SkillFlow Workbench" /></label>
         </div>
         <div class="toolbar">
           <button id="diffBtn">查看 Diff</button>
@@ -111,6 +197,146 @@
       </section>
     </section>
   </main>
+
+  <div id="adminModal" class="modal hidden">
+    <div class="modal-content admin-modal-content">
+      <div class="admin-shell">
+        <header class="admin-header">
+          <div>
+            <h2>后台管理</h2>
+            <p class="hint">维护工作区、仓库、技能与执行审计。</p>
+          </div>
+          <button id="closeAdminBtn" class="secondary-button">关闭</button>
+        </header>
+
+        <section id="adminLogin" class="admin-login">
+          <div>
+            <h3>管理员口令</h3>
+            <p class="hint">初始口令为 admin，设置新口令后使用本地哈希校验。</p>
+          </div>
+          <label class="admin-password-field">口令<input id="adminPasswordInput" type="password" /></label>
+          <button id="unlockAdminBtn">解锁</button>
+        </section>
+
+        <section id="adminPanel" class="admin-panel locked">
+          <aside class="admin-nav">
+            <button class="admin-tab active" data-admin-tab="workspaces">工作区</button>
+            <button class="admin-tab" data-admin-tab="skills">技能</button>
+            <button class="admin-tab" data-admin-tab="audit">日志</button>
+            <button class="admin-tab" data-admin-tab="security">安全</button>
+          </aside>
+
+          <div class="admin-main">
+            <section id="adminWorkspacesTab" class="admin-section active">
+              <div class="admin-section-heading">
+                <div>
+                  <h3>工作区管理</h3>
+                  <p class="hint">左侧选择工作区，右侧维护项目、仓库和目录配置。</p>
+                </div>
+                <button id="adminNewWorkspaceBtn" class="secondary-button">新增工作区</button>
+              </div>
+
+              <div class="admin-workspace-layout">
+                <div>
+                  <div class="admin-list-toolbar">
+                    <button class="admin-status-filter active" data-status-filter="ongoing">进行中</button>
+                    <button class="admin-status-filter" data-status-filter="completed">已完成</button>
+                    <button class="admin-status-filter" data-status-filter="all">全部</button>
+                  </div>
+                  <div id="adminProjectList" class="admin-project-list"></div>
+                </div>
+
+                <div class="admin-editor">
+                  <div id="adminWorkspaceNotice" class="admin-workspace-notice hidden"></div>
+                  <div class="form-grid compact">
+                    <label>项目名称<input id="adminProjectNameInput" placeholder="CloudN-CC" /></label>
+                    <label>项目编码<input id="adminProjectCodeInput" placeholder="cloudn-cc" /></label>
+                    <label>状态
+                      <select id="adminProjectStatusInput">
+                        <option value="ongoing">进行中</option>
+                        <option value="completed">已完成</option>
+                      </select>
+                    </label>
+                    <label>主仓库 ID<input id="adminMainRepoInput" placeholder="main" /></label>
+                  </div>
+
+                  <label>工作区根目录
+                    <div class="inline-field">
+                      <input id="adminWorkspaceRootInput" placeholder="D:/workspace/cloudn-cc" />
+                      <button id="adminPickWorkspaceBtn" class="secondary-button">选择</button>
+                    </div>
+                  </label>
+
+                  <label>仓库配置 JSON
+                    <textarea id="adminRepositoriesInput" spellcheck="false"></textarea>
+                  </label>
+
+                  <div class="form-grid compact">
+                    <label>命令目录<input id="adminCommandsDirInput" placeholder=".claude/commands" /></label>
+                    <label>Change 目录<input id="adminChangesDirInput" placeholder="specs/changes" /></label>
+                    <label>规格目录<input id="adminSpecsDirInput" placeholder="specs" /></label>
+                    <label>技能目录<input id="adminSkillsDirInput" placeholder="ai/skills" /></label>
+                  </div>
+
+                  <div class="form-grid compact">
+                    <label>技能仓库地址<input id="adminSkillRemoteInput" placeholder="git@gitee.com:org/skills.git" /></label>
+                    <label>技能仓库本地目录<input id="adminSkillLocalInput" placeholder=".skillflow/skills-repo" /></label>
+                  </div>
+
+                  <div class="admin-save-row">
+                    <button id="adminSaveWorkspaceBtn">保存工作区</button>
+                    <button id="adminSaveAndSwitchBtn" class="secondary-button">保存并切换</button>
+                    <button id="saveConfigBtn" class="secondary-button">保存当前项目 JSON</button>
+                  </div>
+
+                  <details class="admin-json-details">
+                    <summary>高级：当前项目 JSON</summary>
+                    <textarea id="configEditor" spellcheck="false"></textarea>
+                  </details>
+                </div>
+              </div>
+            </section>
+
+            <section id="adminSkillsTab" class="admin-section">
+              <div class="admin-section-heading">
+                <div>
+                  <h3>技能维护</h3>
+                  <p class="hint">同步当前工作区配置的技能仓库，后续可扩展为技能命令模板维护。</p>
+                </div>
+                <button id="adminSyncSkillsBtn">同步技能仓库</button>
+              </div>
+            </section>
+
+            <section id="adminAuditTab" class="admin-section">
+              <div class="admin-section-heading">
+                <div>
+                  <h3>执行日志</h3>
+                  <p class="hint">按人员和 Change 查看每次任务执行结果。</p>
+                </div>
+                <button id="adminShowLogsBtn" class="secondary-button">刷新日志</button>
+              </div>
+              <div class="form-grid compact">
+                <label>执行人筛选<input id="auditOperatorFilter" placeholder="alice" /></label>
+                <label>Change 筛选<input id="auditChangeFilter" placeholder="CHG-..." /></label>
+              </div>
+              <div id="auditLogList" class="audit-log-list"></div>
+            </section>
+
+            <section id="adminSecurityTab" class="admin-section">
+              <div class="admin-section-heading">
+                <div>
+                  <h3>安全设置</h3>
+                  <p class="hint">管理员口令只保存在本地配置中。</p>
+                </div>
+              </div>
+              <label>设置新管理员口令<input id="newAdminPasswordInput" type="password" /></label>
+              <button id="setAdminPasswordBtn">更新口令</button>
+            </section>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
 
   <script src="./app.js"></script>
 </body>
