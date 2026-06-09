@@ -12,36 +12,41 @@ const DEFAULT_WORKERS = deepFreeze([
     id: "pm",
     name: "PM 数字员工",
     command: "/ht-pm",
-    taskTypes: ["PM_INTAKE", "PM_PLAN", "PM_ORCHESTRATE"],
+    commands: ["/ht-pm intake", "/ht-pm plan", "/ht-pm status", "/ht-pm review"],
+    taskTypes: ["PM_INTAKE", "PM_PLAN", "PM_STATUS", "PM_REVIEW"],
     requiresApproval: true
   },
   {
     id: "ba",
     name: "BA 数字员工",
     command: "/ht-ba",
-    taskTypes: ["BA_ANALYSIS", "BA_REQUIREMENTS"],
+    commands: ["/ht-ba"],
+    taskTypes: ["BA_DESIGN"],
     requiresApproval: true
   },
   {
     id: "architect",
     name: "Architect 数字员工",
-    command: "/ht-architect",
-    taskTypes: ["ARCH_DESIGN", "ARCH_REVIEW"],
+    command: "/ht-arch",
+    commands: ["/ht-arch"],
+    taskTypes: ["ARCH_DESIGN"],
     requiresApproval: true
   },
   {
     id: "dev",
     name: "Dev 数字员工",
     command: "/ht-dev",
-    taskTypes: ["DEV_IMPLEMENT", "DEV_FIX"],
+    commands: ["/ht-dev"],
+    taskTypes: ["DEV_IMPLEMENT"],
     requiresApproval: true,
     requiresDiffReview: true
   },
   {
     id: "tester",
     name: "Tester 数字员工",
-    command: "/ht-test",
-    taskTypes: ["TEST_DESIGN", "TEST_EXECUTE"],
+    command: "/ht-tester",
+    commands: ["/ht-tester"],
+    taskTypes: ["TEST_DESIGN"],
     requiresApproval: true
   }
 ]);
@@ -49,7 +54,10 @@ const DEFAULT_WORKERS = deepFreeze([
 function copyWorker(worker) {
   return {
     ...worker,
-    taskTypes: [...(worker.taskTypes || [])]
+    commands: [...(worker.commands || [])],
+    taskTypes: [...(worker.taskTypes || [])],
+    requiredInputs: [...(worker.requiredInputs || [])],
+    expectedOutputs: [...(worker.expectedOutputs || [])]
   };
 }
 
