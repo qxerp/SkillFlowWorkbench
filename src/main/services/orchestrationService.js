@@ -30,6 +30,11 @@ function timestampId(date = new Date()) {
   return date.toISOString().replace(/\D/g, "").slice(0, 14);
 }
 
+function planId(targetId) {
+  const entropy = `${process.hrtime.bigint().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return `ORCH-${timestampId()}-${entropy}-${targetId}`;
+}
+
 function readPlan(config, planOrId) {
   if (typeof planOrId === "string") {
     return getPlan(config, planOrId);
@@ -50,6 +55,30 @@ function appendRunEvent(config, planId, event) {
     `${JSON.stringify({ ...event, planId, at: new Date().toISOString() })}\n`,
     "utf-8"
   );
+}
+
+function allApprovalsSatisfied(plan) {
+  return plan.nodes.every((node) => {
+    return node.status === "completed" && (!node.requiresApproval || node.approvalStatus === "approved");
+  });
+}
+
+function recomputePlanStatus(plan) {
+  if (plan.nodes.some((node) => node.status === "failed" || node.status === "blocked")) {
+    return "blocked";
+  }
+
+  if (allApprovalsSatisfied(plan)) {
+    return "completed";
+  }
+
+  if (plan.nodes.some((node) => {
+    return node.status === "completed" && node.requiresApproval && node.approvalStatus !== "approved";
+  })) {
+    return "awaiting_approval";
+  }
+
+  return "running";
 }
 
 function buildPlan(config, target) {
@@ -84,7 +113,7 @@ function buildPlan(config, target) {
     });
 
   return {
-    id: `ORCH-${timestampId()}-${targetId}`,
+    id: planId(targetId),
     targetType: "change",
     targetId,
     requirementId: detail.requirementId,
@@ -130,9 +159,14 @@ function nextRunnableNode(plan) {
 function markNodeStarted(config, planOrId, nodeId) {
   const plan = readPlan(config, planOrId);
   const node = findNode(plan, nodeId);
+  const runnableNode = nextRunnableNode(plan);
+  if (node.status !== "pending" || runnableNode?.id !== nodeId) {
+    throw new Error(`Node is not runnable: ${nodeId}`);
+  }
   node.status = "running";
+  plan.status = "running";
   const saved = savePlan(config, plan);
-  appendRunEvent(config, saved.id, { type: "started", nodeId });
+  appendRunEvent(config, saved.id, { type: "started", nodeId, workerId: node.workerId });
   return saved;
 }
 
@@ -144,12 +178,13 @@ function markNodeCompleted(config, planOrId, nodeId, result = {}) {
   if (node.status === "completed" && node.requiresApproval) {
     node.approvalStatus = "pending";
   }
+  plan.status = recomputePlanStatus(plan);
   const saved = savePlan(config, plan);
   appendRunEvent(config, saved.id, {
-    type: "completed",
+    type: node.status === "failed" ? "failed" : "completed",
     nodeId,
-    status: node.status,
-    result
+    workerId: node.workerId,
+    ok: node.status !== "failed"
   });
   return saved;
 }
@@ -161,19 +196,17 @@ function approveNode(config, planOrId, nodeId) {
     throw new Error(`Only completed orchestration nodes can be approved: ${nodeId}`);
   }
   node.approvalStatus = "approved";
+  plan.status = recomputePlanStatus(plan);
   const saved = savePlan(config, plan);
-  appendRunEvent(config, saved.id, { type: "approved", nodeId });
+  appendRunEvent(config, saved.id, { type: "approved", nodeId, workerId: node.workerId });
   return saved;
 }
 
-function summarizeRun(plan) {
+function summarizeRun(config, planOrId) {
+  const plan = readPlan(config, planOrId);
   const hasFailure = plan.nodes.some((node) => node.status === "failed" || node.status === "blocked");
   const completedNodes = plan.nodes.filter((node) => node.status === "completed").length;
-  const status = hasFailure
-    ? "blocked"
-    : completedNodes === plan.nodes.length
-      ? "completed"
-      : "running";
+  const status = hasFailure ? "blocked" : recomputePlanStatus(plan);
 
   return {
     planId: plan.id,

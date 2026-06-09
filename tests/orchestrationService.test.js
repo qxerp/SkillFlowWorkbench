@@ -26,14 +26,7 @@ function makeWorkspace() {
     root,
     config: {
       workspace: { rootDir: root, mainRepoId: "main" },
-      directories: { changes: "specs/changes" },
-      digitalWorkers: [
-        { id: "pm", name: "PM", taskTypes: ["PM_INTAKE", "PM_PLAN", "PM_REVIEW"], requiresApproval: true },
-        { id: "ba", name: "BA", taskTypes: ["BA_DESIGN"], requiresApproval: true },
-        { id: "architect", name: "Architect", taskTypes: ["ARCH_DESIGN"], requiresApproval: true },
-        { id: "dev", name: "Dev", taskTypes: ["DEV_IMPLEMENT"], requiresApproval: true, requiresDiffReview: true },
-        { id: "tester", name: "Tester", taskTypes: ["TEST_DESIGN"], requiresApproval: true }
-      ]
+      directories: { changes: "specs/changes" }
     }
   };
 }
@@ -47,7 +40,7 @@ test("buildPlan creates nodes for missing Change artifacts", () => {
     goal: "Ship demo change"
   });
 
-  assert.match(plan.id, /^ORCH-\d+-CHG-202606-DEMO$/);
+  assert.match(plan.id, /^ORCH-\d+-[a-z0-9-]+-CHG-202606-DEMO$/);
   assert.equal(plan.targetType, "change");
   assert.equal(plan.targetId, "CHG-202606-DEMO");
   assert.equal(plan.requirementId, "REQ-DEMO-v1");
@@ -65,6 +58,25 @@ test("buildPlan creates nodes for missing Change artifacts", () => {
   );
   assert.deepEqual(plan.nodes[0].missingArtifacts, ["issue-plan.md", "project-status.md"]);
   assert.equal(plan.nodes[0].task.taskType, "PM_PLAN");
+});
+
+test("buildPlan creates unique ids for the same Change", () => {
+  const { config } = makeWorkspace();
+
+  const first = buildPlan(config, {
+    targetType: "change",
+    targetId: "CHG-202606-DEMO",
+    goal: "Unique ids"
+  });
+  const second = buildPlan(config, {
+    targetType: "change",
+    targetId: "CHG-202606-DEMO",
+    goal: "Unique ids"
+  });
+
+  assert.notEqual(first.id, second.id);
+  assert.match(first.id, /^ORCH-/);
+  assert.match(second.id, /^ORCH-/);
 });
 
 test("savePlan and getPlan persist plans under .skillflow orchestration", () => {
@@ -95,14 +107,21 @@ test("nextRunnableNode waits for approval on completed approval nodes", () => {
   assert.equal(nextRunnableNode(plan).id, "node-pm_plan");
 
   plan = markNodeStarted(config, plan, "node-pm_plan");
+  assert.equal(plan.status, "running");
   plan = markNodeCompleted(config, plan, "node-pm_plan", { ok: true });
 
+  assert.equal(plan.status, "awaiting_approval");
   assert.equal(plan.nodes[0].status, "completed");
   assert.equal(plan.nodes[0].approvalStatus, "pending");
   assert.equal(nextRunnableNode(plan), null);
+  assert.throws(
+    () => markNodeStarted(config, plan, "node-ba_design"),
+    /Node is not runnable: node-ba_design/
+  );
 
   plan = approveNode(config, plan, "node-pm_plan");
 
+  assert.equal(plan.status, "running");
   assert.equal(plan.nodes[0].approvalStatus, "approved");
   assert.equal(nextRunnableNode(plan).id, "node-ba_design");
 });
@@ -119,7 +138,8 @@ test("summarizeRun reports counts and blocks after failures", () => {
   plan = approveNode(config, plan, "node-pm_plan");
   plan = markNodeCompleted(config, plan, "node-ba_design", { ok: false, error: "bad output" });
 
-  assert.deepEqual(summarizeRun(plan), {
+  assert.equal(plan.status, "blocked");
+  assert.deepEqual(summarizeRun(config, plan), {
     planId: plan.id,
     status: "blocked",
     totalNodes: 6,
@@ -127,6 +147,49 @@ test("summarizeRun reports counts and blocks after failures", () => {
     failedNodes: 1,
     nextNodeId: null
   });
+  assert.deepEqual(summarizeRun(config, plan.id), {
+    planId: plan.id,
+    status: "blocked",
+    totalNodes: 6,
+    completedNodes: 1,
+    failedNodes: 1,
+    nextNodeId: null
+  });
+});
+
+test("run events capture lifecycle types and worker ids", () => {
+  const { config, root } = makeWorkspace();
+  let plan = savePlan(config, buildPlan(config, {
+    targetType: "change",
+    targetId: "CHG-202606-DEMO",
+    goal: "Events"
+  }));
+
+  plan = markNodeStarted(config, plan, "node-pm_plan");
+  plan = markNodeCompleted(config, plan, "node-pm_plan", { ok: true });
+  plan = approveNode(config, plan, "node-pm_plan");
+  plan = markNodeStarted(config, plan, "node-ba_design");
+  plan = markNodeCompleted(config, plan, "node-ba_design", { ok: false });
+
+  const runFile = path.join(root, ".skillflow", "orchestration", "runs", `${plan.id}.jsonl`);
+  const events = fs
+    .readFileSync(runFile, "utf-8")
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line));
+
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["started", "completed", "approved", "started", "failed"]
+  );
+  assert.deepEqual(
+    events.map((event) => event.workerId),
+    ["pm", "pm", "pm", "ba", "ba"]
+  );
+  assert.deepEqual(
+    events.map((event) => event.ok).filter((value) => value !== undefined),
+    [true, false]
+  );
 });
 
 test("buildPlan rejects unsupported targets", () => {
