@@ -1,4 +1,13 @@
-const DEFAULT_WORKERS = [
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) {
+    return value;
+  }
+
+  Object.values(value).forEach(deepFreeze);
+  return Object.freeze(value);
+}
+
+const DEFAULT_WORKERS = deepFreeze([
   {
     id: "pm",
     name: "PM 数字员工",
@@ -35,7 +44,7 @@ const DEFAULT_WORKERS = [
     taskTypes: ["TEST_DESIGN", "TEST_EXECUTE"],
     requiresApproval: true
   }
-];
+]);
 
 function copyWorker(worker) {
   return {
