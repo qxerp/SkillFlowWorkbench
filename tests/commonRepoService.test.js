@@ -15,6 +15,8 @@ const {
   executeScaffold
 } = require("../src/main/services/commonRepoService");
 
+const { getDefaultConfig } = require("../src/main/services/configStore");
+
 function makeTmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "common-repo-test-"));
 }
@@ -248,4 +250,15 @@ test("executeScaffold generates project config with initMeta", () => {
   assert.ok(result.projectConfig.initMeta.assetsCopied.skills.includes("ht-pm"));
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("getDefaultConfig does not include commonRepo but accepts it on save", () => {
+  const config = getDefaultConfig();
+  assert.equal(config.commonRepo, undefined);
+  // Simulate adding commonRepo to a registry
+  const registry = { activeProjectCode: config.project.code, projects: [config] };
+  const updated = ensureCommonRepoConfig(registry, { remote: "git@github.com:org/shared.git", branch: "main" });
+  assert.equal(updated.commonRepo.remote, "git@github.com:org/shared.git");
+  // Original config is unchanged
+  assert.equal(config.commonRepo, undefined);
 });
