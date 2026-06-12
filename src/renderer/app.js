@@ -16,6 +16,10 @@ let sessionMessages = [];
 let versionModalMode = "create";
 let currentOrchestrationPlan = null;
 let currentOrchestrationNodeId = "";
+let orchestrationRunning = false;
+let wizardStep = 1;
+let wizardRepoStatus = null;
+let wizardScaffoldPlan = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -55,6 +59,52 @@ function statusLabel(status) {
   return labels[status] || status || "-";
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isClaudeSimulationEnabled(config) {
+  return Boolean(config?.models?.claudeCode?.simulate);
+}
+
+function shouldSimulateClaude(config, explicit = false) {
+  if (explicit) return true;
+  if (!$("simulateClaudeSession")) return false;
+  return isClaudeSimulationEnabled(config) && $("simulateClaudeSession").checked;
+}
+
+function syncSessionSimulationControls() {
+  const controls = $("sessionSimulationControls");
+  if (!controls) return;
+  controls.classList.toggle("hidden", !isClaudeSimulationEnabled(config));
+}
+
+async function simulateClaudeSession(task, prompt) {
+  const lines = [
+    `[mock] receive task: ${task.command || "unknown command"}`,
+    `[mock] operator: ${task.operator || "unknown"}`,
+    `[mock] change: ${task.changeCode || "-"}`,
+    `[mock] requirement: ${task.requirementId || "-"}`,
+    `[mock] building context...`,
+    `[mock] plan generated for prompt: ${prompt.split("\n")[0] || "(empty)"}`,
+    `[mock] artifacts expected: ${(task.expectedOutputs || []).join(", ") || "none"}`,
+    `[mock] execute finished (dry-run).`,
+    `[mock] no files changed in local workspace.`
+  ];
+
+  for (const line of lines) {
+    await sleep(180);
+    appendSessionMessage("assistant", line);
+  }
+
+  return {
+    ok: true,
+    code: 0,
+    stdout: "Mock execution completed.",
+    stderr: ""
+  };
+}
+
 function safeParseConfig() {
   try {
     return JSON.parse($("configEditor").value);
@@ -65,6 +115,7 @@ function safeParseConfig() {
 }
 
 function renderWorkspaceSummary() {
+  syncSessionSimulationControls();
   $("workspaceSummary").innerHTML = `
     <h3>${config.project?.name || "未命名项目"}</h3>
     <p><strong>项目编码：</strong>${config.project?.code || "-"}</p>
@@ -191,6 +242,9 @@ function fillAdminWorkspaceForm(projectConfig) {
   $("adminSkillsDirInput").value = project.directories?.skills || "ai/skills";
   $("adminSkillRemoteInput").value = project.skillRepository?.remote || "";
   $("adminSkillLocalInput").value = project.skillRepository?.localDir || ".skillflow/skills-repo";
+  if ($("adminEnableClaudeSimInput")) {
+    $("adminEnableClaudeSimInput").checked = Boolean(project.models?.claudeCode?.simulate);
+  }
   if (adminWorkspaceMode !== "create") {
     setAdminWorkspaceNotice(project.project?.code
       ? `正在维护工作区：${project.project?.name || project.project?.code}`
@@ -236,6 +290,13 @@ function buildAdminWorkspaceConfig() {
       ...(base.skillRepository || {}),
       remote: $("adminSkillRemoteInput").value.trim(),
       localDir: $("adminSkillLocalInput").value.trim() || ".skillflow/skills-repo"
+    },
+    models: {
+      ...(base.models || {}),
+      claudeCode: {
+        ...(base.models?.claudeCode || {}),
+        simulate: $("adminEnableClaudeSimInput")?.checked || false
+      }
     }
   };
 }
@@ -299,6 +360,237 @@ async function newAdminWorkspace() {
   });
   setAdminWorkspaceNotice("正在新建工作区：请填写项目名称和工作区根目录，然后点击“保存工作区”或“保存并切换”。", "info");
   $("adminProjectNameInput").focus();
+}
+
+function openInitWizard() {
+  wizardStep = 1;
+  wizardRepoStatus = null;
+  wizardScaffoldPlan = null;
+  document.getElementById("initWizardModal").style.display = "flex";
+  document.getElementById("wizProjectName").value = "";
+  document.getElementById("wizProjectCode").value = "";
+  document.getElementById("wizRepoUrl").value = "";
+  document.getElementById("wizBranch").value = "main";
+  document.getElementById("wizStep1Notice").style.display = "none";
+  renderWizardStep();
+}
+
+function closeInitWizard() {
+  document.getElementById("initWizardModal").style.display = "none";
+}
+
+function renderWizardStep() {
+  document.querySelectorAll(".wizard-panel").forEach(p => p.style.display = "none");
+  document.querySelectorAll(".wizard-step").forEach(s => s.classList.remove("active"));
+  const panel = document.querySelector(`.wizard-panel[data-panel="${wizardStep}"]`);
+  if (panel) panel.style.display = "block";
+  const stepEl = document.querySelector(`.wizard-step[data-step="${wizardStep}"]`);
+  if (stepEl) stepEl.classList.add("active");
+
+  document.getElementById("wizardBackBtn").style.display = wizardStep > 1 ? "inline-block" : "none";
+  document.getElementById("wizardNextBtn").textContent = wizardStep === 4 ? "创建项目 ✓" : "下一步 →";
+
+  if (wizardStep === 2) loadWizardRepoStatus();
+  if (wizardStep === 4) renderWizardReview();
+}
+
+async function wizardNext() {
+  if (wizardStep === 1) {
+    const name = document.getElementById("wizProjectName").value.trim();
+    let code = document.getElementById("wizProjectCode").value.trim();
+    if (name && !code) {
+      code = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      document.getElementById("wizProjectCode").value = code;
+    }
+    const notice = document.getElementById("wizStep1Notice");
+    if (!name || !code) {
+      notice.textContent = "项目名称和代码不能为空";
+      notice.style.display = "block";
+      notice.className = "wizard-notice error";
+      return;
+    }
+    if (!/^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$/.test(code)) {
+      notice.textContent = "项目代码只能包含小写字母、数字和连字符";
+      notice.style.display = "block";
+      notice.className = "wizard-notice error";
+      return;
+    }
+    notice.style.display = "none";
+  }
+  if (wizardStep === 4) {
+    await executeWizardCreate();
+    return;
+  }
+  wizardStep++;
+  renderWizardStep();
+}
+
+function wizardBack() {
+  if (wizardStep > 1) {
+    wizardStep--;
+    renderWizardStep();
+  }
+}
+
+async function loadWizardRepoStatus() {
+  const container = document.getElementById("wizRepoStatusContent");
+  container.innerHTML = "<p>检查公共仓库状态...</p>";
+  try {
+    wizardRepoStatus = await window.skillflow.getCommonRepoStatus();
+    if (!wizardRepoStatus.configured) {
+      container.innerHTML = `
+        <div class="wizard-notice warning">公共 SDD 仓库尚未配置</div>
+        <div class="form-grid" style="margin-top:12px;">
+          <div class="form-group">
+            <label>仓库 URL</label>
+            <input id="wizCommonRemote" type="text" placeholder="git@github.com:org/shared-sdd.git" />
+          </div>
+          <div class="form-group">
+            <label>分支</label>
+            <input id="wizCommonBranch" type="text" value="main" />
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="configureAndSyncCommonRepo()" style="margin-top:12px;">配置并同步</button>`;
+    } else if (!wizardRepoStatus.synced) {
+      container.innerHTML = `
+        <div class="wizard-notice info">公共仓库已配置但未同步到本地</div>
+        <p>远程: ${wizardRepoStatus.remote}</p>
+        <button class="btn btn-primary" onclick="syncWizardCommonRepo()" style="margin-top:12px;">立即同步</button>`;
+    } else {
+      const c = wizardRepoStatus.assetCounts;
+      container.innerHTML = `
+        <div class="wizard-notice success">公共仓库已就绪</div>
+        <p>远程: ${wizardRepoStatus.remote}</p>
+        <p>分支: ${wizardRepoStatus.branch}</p>
+        <p>上次同步: ${wizardRepoStatus.lastSynced ? new Date(wizardRepoStatus.lastSynced).toLocaleString() : "未知"}</p>
+        <div class="asset-counts">
+          <span>${c.skills} 个技能</span>
+          <span>${c.prompts} 个提示模板</span>
+          <span>${c.templates} 个 SDD 模板</span>
+          <span>${c.docs} 个文档</span>
+        </div>`;
+    }
+  } catch (err) {
+    container.innerHTML = `<div class="wizard-notice error">加载失败: ${err.message}</div>`;
+  }
+}
+
+async function configureAndSyncCommonRepo() {
+  const remote = document.getElementById("wizCommonRemote").value.trim();
+  const branch = document.getElementById("wizCommonBranch").value.trim() || "main";
+  if (!remote) return;
+  await window.skillflow.configureCommonRepo(remote, branch);
+  await syncWizardCommonRepo();
+}
+
+async function syncWizardCommonRepo() {
+  const container = document.getElementById("wizRepoStatusContent");
+  container.innerHTML = "<p>同步中...</p>";
+  try {
+    const result = await window.skillflow.syncCommonRepo();
+    if (result.ok) {
+      wizardRepoStatus = await window.skillflow.getCommonRepoStatus();
+      renderWizardStep();
+    } else {
+      container.innerHTML = `<div class="wizard-notice error">同步失败: ${result.stderr}</div>`;
+    }
+  } catch (err) {
+    container.innerHTML = `<div class="wizard-notice error">同步失败: ${err.message}</div>`;
+  }
+}
+
+function renderWizardReview() {
+  const name = document.getElementById("wizProjectName").value.trim();
+  const code = document.getElementById("wizProjectCode").value.trim();
+  const url = document.getElementById("wizRepoUrl").value.trim();
+  const profile = document.querySelector('input[name="wizProfile"]:checked').value;
+  const c = wizardRepoStatus?.assetCounts || { skills: 0, prompts: 0, templates: 0, docs: 0 };
+
+  let profileLabel = profile === "full-sdd" ? "Full SDD" : profile === "lightweight" ? "Lightweight" : "自定义";
+  let assetLines = [];
+  if (profile === "full-sdd" || profile === "custom") {
+    if (document.getElementById("wizIncSkills")?.checked !== false) assetLines.push(`✓ ${c.skills} 个 CC 命令技能`);
+    if (document.getElementById("wizIncPrompts")?.checked !== false) assetLines.push(`✓ ${c.prompts} 个提示模板`);
+    if (document.getElementById("wizIncTemplates")?.checked !== false) assetLines.push(`✓ SDD 目录结构`);
+    if (document.getElementById("wizIncDocs")?.checked) assetLines.push(`✓ ${c.docs} 个技术文档`);
+  } else {
+    assetLines.push(`✓ ${c.prompts} 个提示模板`);
+    assetLines.push(`✓ SDD 目录结构`);
+  }
+
+  document.getElementById("wizReviewSummary").innerHTML = `
+    <div class="review-grid">
+      <div><strong>项目名称:</strong> ${name}</div>
+      <div><strong>项目代码:</strong> ${code}</div>
+      <div><strong>远程仓库:</strong> ${url || "(无)"}</div>
+      <div><strong>模板配置:</strong> ${profileLabel}</div>
+    </div>
+    <div style="margin-top:12px;"><strong>将要复制的资产:</strong></div>
+    <ul style="margin:8px 0 0 20px;">${assetLines.map(l => `<li>${l}</li>`).join("")}</ul>`;
+}
+
+function getWizardOverrides() {
+  const profile = document.querySelector('input[name="wizProfile"]:checked')?.value;
+  if (profile !== "custom") return {};
+  return {
+    includeSkills: document.getElementById("wizIncSkills")?.checked ?? true,
+    includePrompts: document.getElementById("wizIncPrompts")?.checked ?? true,
+    includeTemplates: document.getElementById("wizIncTemplates")?.checked ?? true,
+    includeDocs: document.getElementById("wizIncDocs")?.checked ?? false
+  };
+}
+
+async function executeWizardCreate() {
+  const progressEl = document.getElementById("wizProgress");
+  const barEl = document.getElementById("wizProgressBar");
+  const textEl = document.getElementById("wizProgressText");
+  const nextBtn = document.getElementById("wizardNextBtn");
+
+  progressEl.style.display = "block";
+  nextBtn.disabled = true;
+  nextBtn.textContent = "创建中...";
+
+  try {
+    barEl.style.width = "20%";
+    textEl.textContent = "验证参数...";
+    const params = {
+      projectCode: document.getElementById("wizProjectCode").value.trim(),
+      projectName: document.getElementById("wizProjectName").value.trim(),
+      repoUrl: document.getElementById("wizRepoUrl").value.trim(),
+      branch: document.getElementById("wizBranch").value.trim() || "main",
+      workspaceDir: await window.skillflow.selectDirectory()
+    };
+    if (!params.workspaceDir) {
+      textEl.textContent = "已取消: 未选择目录";
+      nextBtn.disabled = false;
+      nextBtn.textContent = "创建项目 ✓";
+      return;
+    }
+
+    barEl.style.width = "40%";
+    textEl.textContent = "构建脚手架计划...";
+    const profile = document.querySelector('input[name="wizProfile"]:checked').value;
+    const overrides = getWizardOverrides();
+
+    barEl.style.width = "60%";
+    textEl.textContent = "复制文件...";
+    const result = await window.skillflow.createProject(params, profile, overrides);
+
+    barEl.style.width = "100%";
+    textEl.textContent = "创建完成！";
+    if (result.success) {
+      await window.skillflow.switchProject(result.projectConfig.project.code);
+      currentConfig = await window.skillflow.getConfig();
+      init();
+      closeInitWizard();
+    }
+  } catch (err) {
+    textEl.textContent = `创建失败: ${err.message}`;
+    barEl.style.width = "0%";
+  } finally {
+    nextBtn.disabled = false;
+    nextBtn.textContent = "创建项目 ✓";
+  }
 }
 
 function renderChecks(containerId, checks) {
@@ -1037,7 +1329,7 @@ async function renderOrchestrationNodeDetail() {
     </div>
     <pre>${escapeHtml(node.task?.description || "")}</pre>
   `;
-  runButton.disabled = !nodeCanRun(plan, node);
+  runButton.disabled = orchestrationRunning || !nodeCanRun(plan, node);
   approveButton.disabled = !nodeCanApprove(node);
   await fillTaskFromNode(node);
 }
@@ -1061,17 +1353,67 @@ async function runCurrentOrchestrationNode() {
     alert("请先生成并选择一个任务链节点。");
     return;
   }
+  if (orchestrationRunning) {
+    alert("任务执行中，请先等待当前执行结束。");
+    return;
+  }
   config = safeParseConfig();
   $("logOutput").textContent = "";
   const runningNodeId = currentOrchestrationNodeId;
-  log(`开始执行任务链节点：${runningNodeId}`);
-  const updatedPlan = await window.skillflow.runOrchestrationNode(config, currentOrchestrationPlan.id, runningNodeId);
-  currentOrchestrationPlan = updatedPlan;
-  const nextNode = updatedPlan.nodes.find((node) => nodeCanRun(updatedPlan, node));
-  currentOrchestrationNodeId = nextNode?.id || runningNodeId;
-  await renderOrchestrationPlan(updatedPlan);
-  await refreshDiffForCurrentRepo();
-  log(`任务链节点执行结束：${runningNodeId}`);
+  orchestrationRunning = true;
+  try {
+    log(`开始执行任务链节点：${runningNodeId}`);
+    const updatedPlan = await window.skillflow.runOrchestrationNode(config, currentOrchestrationPlan.id, runningNodeId);
+    currentOrchestrationPlan = updatedPlan;
+    const nextNode = updatedPlan.nodes.find((node) => nodeCanRun(updatedPlan, node));
+    currentOrchestrationNodeId = nextNode?.id || runningNodeId;
+    await renderOrchestrationPlan(updatedPlan);
+    await refreshDiffForCurrentRepo();
+    log(`任务链节点执行结束：${runningNodeId}`);
+  } finally {
+    orchestrationRunning = false;
+    await renderOrchestrationNodeDetail();
+  }
+}
+
+async function runRemainingOrchestrationNodes() {
+  if (!currentOrchestrationPlan || !currentOrchestrationPlan.id) {
+    alert("请先生成并选择一个编排任务。");
+    return;
+  }
+  if (orchestrationRunning) {
+    alert("任务执行中，请先等待当前执行结束。");
+    return;
+  }
+
+  config = safeParseConfig();
+  orchestrationRunning = true;
+  try {
+    while (true) {
+      const plan = await window.skillflow.getOrchestrationPlan(config, currentOrchestrationPlan.id);
+      currentOrchestrationPlan = plan;
+      const nextNode = plan.nodes.find((node) => nodeCanRun(plan, node));
+      if (!nextNode) {
+        break;
+      }
+
+      currentOrchestrationNodeId = nextNode.id;
+      log(`继续执行：${nextNode.id}`);
+      const updatedPlan = await window.skillflow.runOrchestrationNode(config, plan.id, nextNode.id);
+      currentOrchestrationPlan = updatedPlan;
+      await sleep(60);
+    }
+    const next = currentOrchestrationPlan.nodes.find((node) => nodeCanRun(currentOrchestrationPlan, node));
+    currentOrchestrationNodeId = next?.id || currentOrchestrationNodeId;
+    await renderOrchestrationPlan(currentOrchestrationPlan);
+    await refreshDiffForCurrentRepo();
+    const doneCount = currentOrchestrationPlan.nodes.filter((node) => node.status === "completed").length;
+    const failedCount = currentOrchestrationPlan.nodes.filter((node) => node.status === "failed").length;
+    log(`编排推进完成：完成 ${doneCount}/${currentOrchestrationPlan.nodes.length} 节点，失败 ${failedCount}`);
+  } finally {
+    orchestrationRunning = false;
+    await renderOrchestrationNodeDetail();
+  }
 }
 
 async function approveCurrentOrchestrationNode() {
@@ -1106,6 +1448,10 @@ $("runOrchestrationNodeBtn")?.addEventListener("click", () => {
 
 $("approveOrchestrationNodeBtn")?.addEventListener("click", () => {
   approveCurrentOrchestrationNode().catch((error) => log(`任务链确认失败：${error.message}`));
+});
+
+$("runRemainingOrchestrationBtn")?.addEventListener("click", () => {
+  runRemainingOrchestrationNodes().catch((error) => log(`继续执行失败：${error.message}`));
 });
 
 $("refreshVersionsBtn").addEventListener("click", () => {
@@ -1193,19 +1539,22 @@ function renderSessionTranscript() {
   $("sessionTranscript").scrollTop = $("sessionTranscript").scrollHeight;
 }
 
-async function sendSessionMessage(run = false) {
+async function sendSessionMessage(run = false, options = {}) {
   const input = $("sessionInput").value.trim();
   if (!input) return;
   appendSessionMessage("user", input);
-  $("taskDescription").value = `${$("taskDescription").value}\n\n[继续交互]\n${input}`.trim();
+  $("taskDescription").value = `${$("taskDescription").value}\n\n[会话交互]\n${input}`.trim();
   $("sessionInput").value = "";
   config = safeParseConfig();
-  const prompt = await window.skillflow.buildPrompt(config, getTask());
+  const task = getTask();
+  const prompt = await window.skillflow.buildPrompt(config, task);
   $("promptPreview").value = prompt;
   if (run) {
-    log("开始执行 Claude Code 交互轮次...");
-    const result = await window.skillflow.runClaude(config, getTask());
-    log("\n交互轮次结束：");
+    log("开始执行 Claude Code 交互...");
+    const result = shouldSimulateClaude(config, options.simulate)
+      ? await simulateClaudeSession(task, prompt)
+      : await window.skillflow.runClaude(config, task);
+    log("\n交互执行完成：");
     log(JSON.stringify(result, null, 2));
   }
 }
@@ -1216,6 +1565,10 @@ $("sendSessionBtn").addEventListener("click", () => {
 
 $("runSessionBtn").addEventListener("click", () => {
   sendSessionMessage(true).catch((error) => log(`交互执行失败：${error.message}`));
+});
+
+$("runSessionSimBtn").addEventListener("click", () => {
+  sendSessionMessage(true, { simulate: true }).catch((error) => log(`模拟会话执行失败：${error.message}`));
 });
 
 $("unlockAdminBtn").addEventListener("click", async () => {
@@ -1266,6 +1619,20 @@ $("adminSaveWorkspaceBtn").addEventListener("click", () => {
 
 $("adminSaveAndSwitchBtn").addEventListener("click", () => {
   saveAdminWorkspace(true).catch((error) => log(`保存并切换失败：${error.message}`));
+});
+
+// Init wizard
+const adminNewBtn = document.getElementById("adminNewProjectBtn");
+if (adminNewBtn) adminNewBtn.addEventListener("click", openInitWizard);
+document.getElementById("wizardCloseBtn").addEventListener("click", closeInitWizard);
+document.getElementById("wizardCancelBtn").addEventListener("click", closeInitWizard);
+document.getElementById("wizardNextBtn").addEventListener("click", wizardNext);
+document.getElementById("wizardBackBtn").addEventListener("click", wizardBack);
+document.querySelectorAll('input[name="wizProfile"]').forEach(radio => {
+  radio.addEventListener("change", () => {
+    document.getElementById("wizCustomOptions").style.display =
+      radio.value === "custom" && radio.checked ? "block" : "none";
+  });
 });
 
 $("setAdminPasswordBtn").addEventListener("click", async () => {
@@ -1340,8 +1707,12 @@ $("buildPromptBtn").addEventListener("click", async () => {
 $("runClaudeBtn").addEventListener("click", async () => {
   config = safeParseConfig();
   $("logOutput").textContent = "";
-  log("开始执行 Claude Code...");
-  const result = await window.skillflow.runClaude(config, getTask());
+  const task = getTask();
+  const prompt = await window.skillflow.buildPrompt(config, task);
+  $("promptPreview").value = prompt;
+  const result = shouldSimulateClaude(config)
+    ? await simulateClaudeSession(task, prompt)
+    : await window.skillflow.runClaude(config, task);
   log("\n执行结束：");
   log(JSON.stringify(result, null, 2));
 });
