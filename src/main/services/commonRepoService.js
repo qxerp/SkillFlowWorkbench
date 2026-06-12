@@ -3,6 +3,9 @@ const path = require("path");
 const yaml = require("js-yaml");
 const { runCommand } = require("./safeShell");
 
+let electronApp;
+try { electronApp = require("electron").app; } catch (_) { /* test context */ }
+
 function parseManifest(data) {
   if (!data) return null;
   return {
@@ -151,9 +154,65 @@ function validateInitParams(params, registry) {
   return { valid: errors.length === 0, errors };
 }
 
+function getCommonRepoConfig(registry) {
+  if (!registry || !registry.commonRepo || !registry.commonRepo.remote) return null;
+  return {
+    remote: registry.commonRepo.remote,
+    branch: registry.commonRepo.branch || "main",
+    localCache: registry.commonRepo.localCache || ".skillflow/shared-repo/",
+    lastSynced: registry.commonRepo.lastSynced || null
+  };
+}
+
+function ensureCommonRepoConfig(registry, config) {
+  const localCache = config.localCache || ".skillflow/shared-repo/";
+  return {
+    ...registry,
+    commonRepo: {
+      remote: config.remote,
+      branch: config.branch || "main",
+      localCache,
+      lastSynced: registry.commonRepo?.lastSynced || null
+    }
+  };
+}
+
+async function syncCommonRepo(registry) {
+  const repoConfig = getCommonRepoConfig(registry);
+  if (!repoConfig) {
+    return { ok: false, stderr: "Common SDD repository is not configured." };
+  }
+
+  const cachePath = path.isAbsolute(repoConfig.localCache)
+    ? repoConfig.localCache
+    : path.join(electronApp.getPath("userData"), "skillflow", repoConfig.localCache);
+
+  if (!fs.existsSync(cachePath)) {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const result = await runCommand("git", [
+      "clone", "-b", repoConfig.branch, repoConfig.remote, cachePath
+    ]);
+    if (!result.ok) return { ok: false, cachedPath: cachePath, stderr: result.stderr };
+  } else {
+    const result = await runCommand("git", ["pull", "--ff-only"], { cwd: cachePath });
+    if (!result.ok) return { ok: false, cachedPath: cachePath, stderr: result.stderr };
+  }
+
+  const now = new Date().toISOString();
+  const updatedRegistry = {
+    ...registry,
+    commonRepo: { ...registry.commonRepo, localCache: repoConfig.localCache, lastSynced: now }
+  };
+
+  return { ok: true, cachedPath: cachePath, lastSynced: now, registry: updatedRegistry };
+}
+
 module.exports = {
   parseManifest,
   discoverAssetsByConvention,
   listAssets,
-  validateInitParams
+  validateInitParams,
+  getCommonRepoConfig,
+  ensureCommonRepoConfig,
+  syncCommonRepo
 };

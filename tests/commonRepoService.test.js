@@ -8,7 +8,9 @@ const {
   parseManifest,
   listAssets,
   discoverAssetsByConvention,
-  validateInitParams
+  validateInitParams,
+  getCommonRepoConfig,
+  ensureCommonRepoConfig
 } = require("../src/main/services/commonRepoService");
 
 function makeTmpDir() {
@@ -128,4 +130,28 @@ test("validateInitParams rejects invalid repoUrl format", () => {
   const result = validateInitParams({ projectCode: "test-proj", repoUrl: "not-a-url", workspaceDir: "/tmp/test" });
   assert.equal(result.valid, false);
   assert.ok(result.errors.some(e => e.includes("repoUrl")));
+});
+
+test("getCommonRepoConfig returns commonRepo from registry", () => {
+  const registry = {
+    activeProjectCode: "test",
+    commonRepo: { remote: "git@github.com:org/shared.git", branch: "main", localCache: ".skillflow/shared-repo/" },
+    projects: []
+  };
+  const result = getCommonRepoConfig(registry);
+  assert.equal(result.remote, "git@github.com:org/shared.git");
+  assert.equal(result.branch, "main");
+});
+
+test("getCommonRepoConfig returns null when not configured", () => {
+  const result = getCommonRepoConfig({ activeProjectCode: "test", projects: [] });
+  assert.equal(result, null);
+});
+
+test("ensureCommonRepoConfig saves commonRepo to registry", () => {
+  const registry = { activeProjectCode: "test", projects: [] };
+  const updated = ensureCommonRepoConfig(registry, { remote: "git@github.com:org/shared.git", branch: "main" });
+  assert.equal(updated.commonRepo.remote, "git@github.com:org/shared.git");
+  assert.equal(updated.commonRepo.branch, "main");
+  assert.ok(updated.commonRepo.localCache);
 });
