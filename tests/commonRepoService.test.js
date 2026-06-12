@@ -10,7 +10,9 @@ const {
   discoverAssetsByConvention,
   validateInitParams,
   getCommonRepoConfig,
-  ensureCommonRepoConfig
+  ensureCommonRepoConfig,
+  buildScaffoldPlan,
+  executeScaffold
 } = require("../src/main/services/commonRepoService");
 
 function makeTmpDir() {
@@ -154,4 +156,96 @@ test("ensureCommonRepoConfig saves commonRepo to registry", () => {
   assert.equal(updated.commonRepo.remote, "git@github.com:org/shared.git");
   assert.equal(updated.commonRepo.branch, "main");
   assert.ok(updated.commonRepo.localCache);
+});
+
+test("buildScaffoldPlan includes skills prompts templates and docs for full-sdd profile", () => {
+  const assets = {
+    skills: [{ id: "ht-pm", path: ".claude/commands/ht-pm" }],
+    prompts: [{ id: "pm-intake", path: "prompts/pm-intake.md" }],
+    templates: [{ id: "version-plan", path: "templates/specs/product/version-plan.md" }],
+    docs: [{ id: "js", path: "docs/coding-standards/js.md" }]
+  };
+  const plan = buildScaffoldPlan(assets, "full-sdd");
+  assert.equal(plan.files.length, 4);
+  assert.ok(plan.files.some(f => f.dest.includes(".claude/commands/ht-pm")));
+  assert.ok(plan.files.some(f => f.dest.includes("prompts/pm-intake.md")));
+  assert.ok(plan.files.some(f => f.dest.includes("specs/product/version-plan.md")));
+  assert.ok(plan.files.some(f => f.dest.includes("docs/coding-standards/js.md")));
+});
+
+test("buildScaffoldPlan excludes skills and docs for lightweight profile", () => {
+  const assets = {
+    skills: [{ id: "ht-pm", path: ".claude/commands/ht-pm" }],
+    prompts: [{ id: "pm-intake", path: "prompts/pm-intake.md" }],
+    templates: [{ id: "version-plan", path: "templates/specs/product/version-plan.md" }],
+    docs: [{ id: "js", path: "docs/coding-standards/js.md" }]
+  };
+  const plan = buildScaffoldPlan(assets, "lightweight");
+  assert.equal(plan.files.length, 2);
+  assert.ok(plan.files.every(f => !f.dest.includes(".claude")));
+  assert.ok(plan.files.every(f => !f.dest.includes("docs/")));
+});
+
+test("buildScaffoldPlan custom profile respects overrides", () => {
+  const assets = {
+    skills: [{ id: "ht-pm", path: ".claude/commands/ht-pm" }],
+    prompts: [{ id: "pm-intake", path: "prompts/pm-intake.md" }],
+    templates: [],
+    docs: []
+  };
+  const plan = buildScaffoldPlan(assets, "custom", { includeSkills: false, includePrompts: true, includeTemplates: false, includeDocs: false });
+  assert.equal(plan.files.length, 1);
+  assert.ok(plan.files[0].dest.includes("prompts/pm-intake.md"));
+});
+
+test("executeScaffold copies files and substitutes template variables", () => {
+  const tmpDir = makeTmpDir();
+  makeRepo(tmpDir);
+  const targetDir = path.join(tmpDir, "target");
+  fs.mkdirSync(targetDir, { recursive: true });
+
+  const assets = {
+    skills: [{ id: "ht-pm", path: ".claude/commands/ht-pm" }],
+    prompts: [{ id: "pm-intake", path: "prompts/pm-intake.md" }],
+    templates: [{ id: "version-plan", path: "templates/specs/product/version-plan.md" }],
+    docs: []
+  };
+  const plan = buildScaffoldPlan(assets, "full-sdd");
+
+  const result = executeScaffold(tmpDir, plan, targetDir, { projectCode: "test-proj", projectName: "Test Project" });
+  assert.equal(result.success, true);
+  assert.ok(result.filesCreated.length > 0);
+  assert.ok(fs.existsSync(path.join(targetDir, ".claude", "commands", "ht-pm", "intake.md")));
+  assert.ok(fs.existsSync(path.join(targetDir, "prompts", "pm-intake.md")));
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("executeScaffold generates project config with initMeta", () => {
+  const tmpDir = makeTmpDir();
+  makeRepo(tmpDir);
+  const targetDir = path.join(tmpDir, "target");
+  fs.mkdirSync(targetDir, { recursive: true });
+
+  const assets = {
+    skills: [{ id: "ht-pm", path: ".claude/commands/ht-pm" }],
+    prompts: [],
+    templates: [{ id: "version-plan", path: "templates/specs/product/version-plan.md" }],
+    docs: []
+  };
+  const plan = buildScaffoldPlan(assets, "full-sdd");
+
+  const result = executeScaffold(tmpDir, plan, targetDir, {
+    projectCode: "my-proj",
+    projectName: "My Project",
+    repoUrl: "git@github.com:org/my-proj.git",
+    profile: "full-sdd"
+  });
+  assert.ok(result.projectConfig);
+  assert.equal(result.projectConfig.project.code, "my-proj");
+  assert.equal(result.projectConfig.project.name, "My Project");
+  assert.equal(result.projectConfig.initMeta.templateProfile, "full-sdd");
+  assert.ok(result.projectConfig.initMeta.assetsCopied.skills.includes("ht-pm"));
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });

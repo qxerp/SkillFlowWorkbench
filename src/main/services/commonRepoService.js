@@ -207,6 +207,179 @@ async function syncCommonRepo(registry) {
   return { ok: true, cachedPath: cachePath, lastSynced: now, registry: updatedRegistry };
 }
 
+function buildScaffoldPlan(assets, profile, customOverrides) {
+  const files = [];
+  const include = {
+    skills: profile === "full-sdd" || (profile === "custom" ? (customOverrides?.includeSkills ?? true) : false),
+    prompts: profile === "full-sdd" || profile === "lightweight" || (profile === "custom" && (customOverrides?.includePrompts ?? true)),
+    templates: profile === "full-sdd" || profile === "lightweight" || (profile === "custom" && (customOverrides?.includeTemplates ?? true)),
+    docs: profile === "full-sdd" || (profile === "custom" ? (customOverrides?.includeDocs ?? false) : false)
+  };
+
+  if (include.skills) {
+    for (const skill of assets.skills) {
+      files.push({ src: skill.path, dest: skill.path, type: "skill", id: skill.id });
+    }
+  }
+  if (include.prompts) {
+    for (const prompt of assets.prompts) {
+      files.push({ src: prompt.path, dest: prompt.path, type: "prompt", id: prompt.id });
+    }
+  }
+  if (include.templates) {
+    for (const tmpl of assets.templates) {
+      files.push({ src: tmpl.path, dest: mapTemplateDest(tmpl.path), type: "template", id: tmpl.id });
+    }
+  }
+  if (include.docs) {
+    for (const doc of assets.docs) {
+      files.push({ src: doc.path, dest: doc.path, type: "doc", id: doc.id });
+    }
+  }
+
+  return { files, profile };
+}
+
+function mapTemplateDest(templatePath) {
+  if (templatePath.startsWith("templates/")) {
+    return templatePath.replace(/^templates\//, "");
+  }
+  return templatePath;
+}
+
+function executeScaffold(repoPath, plan, targetDir, params) {
+  const filesCreated = [];
+
+  for (const file of plan.files) {
+    const srcFull = path.join(repoPath, file.src);
+    const destFull = path.join(targetDir, file.dest);
+
+    if (!fs.existsSync(srcFull)) continue;
+
+    if (fs.statSync(srcFull).isDirectory()) {
+      copyDirRecursive(srcFull, destFull, params, filesCreated, file.dest);
+    } else {
+      const destDir = path.dirname(destFull);
+      if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+      let content = fs.readFileSync(srcFull, "utf-8");
+      content = substituteVariables(content, params);
+      fs.writeFileSync(destFull, content, "utf-8");
+      filesCreated.push(file.dest);
+    }
+  }
+
+  const projectConfig = generateProjectConfig(params, plan, filesCreated);
+  return { success: true, projectDir: targetDir, filesCreated, projectConfig };
+}
+
+function copyDirRecursive(srcDir, destDir, params, filesCreated, baseDest) {
+  if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const srcEntry = path.join(srcDir, entry.name);
+    const destEntry = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcEntry, destEntry, params, filesCreated, path.join(baseDest, entry.name));
+    } else {
+      let content = fs.readFileSync(srcEntry, "utf-8");
+      content = substituteVariables(content, params);
+      fs.writeFileSync(destEntry, content, "utf-8");
+      filesCreated.push(path.join(baseDest, entry.name));
+    }
+  }
+}
+
+function substituteVariables(content, params) {
+  const vars = {
+    "{{projectName}}": params.projectName || "",
+    "{{projectCode}}": params.projectCode || "",
+    "{{createdDate}}": new Date().toISOString().slice(0, 10),
+    "{{versionPlanTitle}}": `${params.projectName || ""} 版本规划`
+  };
+  let result = content;
+  for (const [key, value] of Object.entries(vars)) {
+    result = result.replaceAll(key, value);
+  }
+  return result;
+}
+
+function generateProjectConfig(params, plan, filesCreated) {
+  const skillsCopied = plan.files.filter(f => f.type === "skill").map(f => f.id);
+  const promptCount = plan.files.filter(f => f.type === "prompt").length;
+  const hasTemplates = plan.files.some(f => f.type === "template");
+  const hasDocs = plan.files.some(f => f.type === "doc");
+
+  return {
+    project: { name: params.projectName, code: params.projectCode },
+    status: "ongoing",
+    workspace: { rootDir: "", mainRepoId: "main" },
+    repositories: [
+      {
+        id: "main",
+        type: "main",
+        name: params.projectName,
+        remote: params.repoUrl || "",
+        localDir: ".",
+        defaultBranch: params.branch || "main",
+        writable: true,
+        enabled: true
+      }
+    ],
+    directories: {
+      commands: ".claude/commands",
+      docs: "docs",
+      specs: "specs",
+      skills: "ai/skills",
+      changes: "specs/changes",
+      architectureDocs: "docs/architecture"
+    },
+    pipeline: {
+      stages: [
+        { id: "pm_intake", name: "PM 需求录入", taskType: "PM_INTAKE", workerId: "pm", status: "pending" },
+        { id: "pm_plan", name: "PM 计划制定", taskType: "PM_PLAN", workerId: "pm", status: "pending" },
+        { id: "ba_design", name: "BA 业务分析", taskType: "BA_DESIGN", workerId: "ba", status: "pending" },
+        { id: "arch_gate", name: "架构评审", taskType: "ARCH_DESIGN", workerId: "architect", status: "pending" },
+        { id: "dev_implement", name: "开发实施", taskType: "DEV_IMPLEMENT", workerId: "dev", status: "pending" },
+        { id: "test_design", name: "测试设计", taskType: "TEST_DESIGN", workerId: "tester", status: "pending" },
+        { id: "review_commit", name: "评审提交", taskType: "PM_REVIEW", workerId: "pm", status: "pending" }
+      ]
+    },
+    models: {
+      defaultProvider: "claude_code",
+      claudeCode: {
+        simulate: false,
+        cliPath: "claude",
+        invocationMode: "print",
+        printArgs: ["-p"],
+        model: "",
+        maxExecutionMinutes: 30
+      }
+    },
+    skillRepository: { remote: "", localDir: ".skillflow/skills-repo", branch: "main", autoUpdate: false },
+    integrations: {
+      projectManagement: { type: "nocode", baseUrl: "", tokenEnv: "NOCODE_TOKEN" },
+      codeHosting: { type: "gitee", baseUrl: "https://gitee.com", tokenEnv: "GITEE_TOKEN" },
+      notification: { type: "dingtalk", webhookEnv: "DINGTALK_WEBHOOK", secretEnv: "DINGTALK_SECRET" }
+    },
+    security: {
+      allowAutoCommit: false,
+      allowAutoPush: false,
+      requireDiffReview: true,
+      protectedPaths: [".env", ".claude/settings.local.json", "**/*.key", "**/*.pem", "**/*secret*", "**/*token*"]
+    },
+    initMeta: {
+      initializedFrom: params.repoUrl || "",
+      templateProfile: params.profile || plan.profile,
+      initializedAt: new Date().toISOString(),
+      assetsCopied: {
+        skills: skillsCopied,
+        prompts: promptCount,
+        templates: hasTemplates,
+        docs: hasDocs
+      }
+    }
+  };
+}
+
 module.exports = {
   parseManifest,
   discoverAssetsByConvention,
@@ -214,5 +387,7 @@ module.exports = {
   validateInitParams,
   getCommonRepoConfig,
   ensureCommonRepoConfig,
-  syncCommonRepo
+  syncCommonRepo,
+  buildScaffoldPlan,
+  executeScaffold
 };
