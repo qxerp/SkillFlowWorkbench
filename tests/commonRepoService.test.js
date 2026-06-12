@@ -123,3 +123,9 @@ test("validateInitParams accepts valid params", () => {
   assert.equal(result.valid, true);
   assert.equal(result.errors.length, 0);
 });
+
+test("validateInitParams rejects invalid repoUrl format", () => {
+  const result = validateInitParams({ projectCode: "test-proj", repoUrl: "not-a-url", workspaceDir: "/tmp/test" });
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some(e => e.includes("repoUrl")));
+});
