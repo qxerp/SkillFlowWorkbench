@@ -1,7 +1,9 @@
 const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const fs = require("fs");
 const path = require("path");
 
-const { loadConfig, loadProjectRegistry, saveConfig, saveProjectConfig, switchActiveProject, updateProjectStatus, getDefaultConfig } = require("./services/configStore");
+const { loadConfig, loadProjectRegistry, saveConfig, saveProjectConfig, saveProjectRegistry, switchActiveProject, updateProjectStatus, getDefaultConfig } = require("./services/configStore");
+const { upsertProject } = require("./services/projectService");
 const { validateWorkspace } = require("./services/workspaceService");
 const { cloneRepo, pullRepo, getRepoStatuses, getRepoDiff, commitRepo, syncWorkspaceRepositories } = require("./services/gitService");
 const { syncSkillRepository } = require("./services/skillService");
@@ -24,6 +26,15 @@ const {
   savePlan,
   summarizeRun
 } = require("./services/orchestrationService");
+const {
+  syncCommonRepo,
+  getCommonRepoConfig,
+  ensureCommonRepoConfig,
+  listAssets,
+  validateInitParams,
+  buildScaffoldPlan,
+  executeScaffold
+} = require("./services/commonRepoService");
 
 let mainWindow;
 let adminAuthorized = false;
@@ -276,4 +287,94 @@ ipcMain.handle("claude:run", async (_event, { config, task }) => {
   });
 
   return result;
+});
+
+// --- Common Repo & Project Initialization ---
+
+ipcMain.handle("commonRepo:sync", async () => {
+  const registry = loadProjectRegistry();
+  const result = await syncCommonRepo(registry);
+  if (result.ok && result.registry) {
+    saveProjectRegistry(result.registry);
+  }
+  return result;
+});
+
+ipcMain.handle("commonRepo:status", () => {
+  const registry = loadProjectRegistry();
+  const repoConfig = getCommonRepoConfig(registry);
+  if (!repoConfig) return { configured: false };
+  const cachePath = path.isAbsolute(repoConfig.localCache)
+    ? repoConfig.localCache
+    : path.join(app.getPath("userData"), "skillflow", repoConfig.localCache);
+  const exists = fs.existsSync(cachePath);
+  const assets = exists ? listAssets(cachePath) : { skills: [], prompts: [], templates: [], docs: [] };
+  return {
+    configured: true,
+    remote: repoConfig.remote,
+    branch: repoConfig.branch,
+    lastSynced: repoConfig.lastSynced,
+    cachedPath: cachePath,
+    synced: exists,
+    assetCounts: {
+      skills: assets.skills.length,
+      prompts: assets.prompts.length,
+      templates: assets.templates.length,
+      docs: assets.docs.length
+    }
+  };
+});
+
+ipcMain.handle("commonRepo:configure", async (_event, { remote, branch }) => {
+  const registry = loadProjectRegistry();
+  const updated = ensureCommonRepoConfig(registry, { remote, branch: branch || "main" });
+  saveProjectRegistry(updated);
+  return { ok: true };
+});
+
+ipcMain.handle("init:validate", (_event, { params }) => {
+  const registry = loadProjectRegistry();
+  return validateInitParams(params, registry);
+});
+
+ipcMain.handle("init:buildPlan", (_event, { profile, overrides }) => {
+  const registry = loadProjectRegistry();
+  const repoConfig = getCommonRepoConfig(registry);
+  if (!repoConfig) throw new Error("Common repo not configured");
+  const cachePath = path.isAbsolute(repoConfig.localCache)
+    ? repoConfig.localCache
+    : path.join(app.getPath("userData"), "skillflow", repoConfig.localCache);
+  const assets = listAssets(cachePath);
+  return buildScaffoldPlan(assets, profile, overrides);
+});
+
+ipcMain.handle("init:create", (_event, { params, profile, overrides }) => {
+  const registry = loadProjectRegistry();
+  const repoConfig = getCommonRepoConfig(registry);
+  if (!repoConfig) throw new Error("Common repo not configured");
+
+  const cachePath = path.isAbsolute(repoConfig.localCache)
+    ? repoConfig.localCache
+    : path.join(app.getPath("userData"), "skillflow", repoConfig.localCache);
+  const assets = listAssets(cachePath);
+  const plan = buildScaffoldPlan(assets, profile, overrides);
+
+  const workspaceDir = params.workspaceDir || "";
+  if (!workspaceDir) throw new Error("Workspace directory is required");
+
+  const targetDir = path.join(workspaceDir, params.projectCode);
+  const result = executeScaffold(cachePath, plan, targetDir, {
+    projectCode: params.projectCode,
+    projectName: params.projectName,
+    repoUrl: params.repoUrl,
+    branch: params.branch,
+    profile
+  });
+
+  result.projectConfig.workspace.rootDir = targetDir;
+  const updatedRegistry = upsertProject(registry, result.projectConfig);
+  updatedRegistry.activeProjectCode = params.projectCode;
+  saveProjectRegistry(updatedRegistry);
+
+  return { success: true, projectConfig: result.projectConfig, filesCreated: result.filesCreated };
 });

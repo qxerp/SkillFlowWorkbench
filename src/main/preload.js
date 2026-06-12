@@ -52,5 +52,12 @@ contextBridge.exposeInMainWorld("skillflow", {
   onClaudeOutput: (callback) => {
     ipcRenderer.removeAllListeners("claude:output");
     ipcRenderer.on("claude:output", (_event, chunk) => callback(chunk));
-  }
+  },
+
+  syncCommonRepo: () => ipcRenderer.invoke("commonRepo:sync"),
+  getCommonRepoStatus: () => ipcRenderer.invoke("commonRepo:status"),
+  configureCommonRepo: (remote, branch) => ipcRenderer.invoke("commonRepo:configure", { remote, branch }),
+  validateInit: (params) => ipcRenderer.invoke("init:validate", { params }),
+  buildInitPlan: (profile, overrides) => ipcRenderer.invoke("init:buildPlan", { profile, overrides }),
+  createProject: (params, profile, overrides) => ipcRenderer.invoke("init:create", { params, profile, overrides }),
 });
