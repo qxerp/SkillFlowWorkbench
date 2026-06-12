@@ -170,6 +170,10 @@
         <div class="toolbar">
           <button id="sendSessionBtn">发送并生成 Prompt</button>
           <button id="runSessionBtn">发送并执行 Claude Code</button>
+          <span id="sessionSimulationControls" class="hidden">
+            <button id="runSessionSimBtn" class="secondary-button">模拟执行</button>
+            <label><input id="simulateClaudeSession" type="checkbox" /> 模拟 CC 交互过程</label>
+          </span>
         </div>
       </section>
 
@@ -261,6 +265,7 @@
                     <button class="admin-status-filter" data-status-filter="all">全部</button>
                   </div>
                   <div id="adminProjectList" class="admin-project-list"></div>
+                  <button id="adminNewProjectBtn" class="btn btn-primary" style="margin-bottom: 12px;">+ 新建项目</button>
                 </div>
 
                 <div class="admin-editor">
@@ -275,6 +280,7 @@
                       </select>
                     </label>
                     <label>主仓库 ID<input id="adminMainRepoInput" placeholder="main" /></label>
+                    <label><input id="adminEnableClaudeSimInput" type="checkbox" /> 开启模拟执行</label>
                   </div>
 
                   <label>工作区根目录
@@ -351,6 +357,104 @@
             </section>
           </div>
         </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Project Init Wizard Modal -->
+  <div id="initWizardModal" class="modal-overlay" style="display:none;">
+    <div class="modal-content wizard-modal">
+      <div class="wizard-header">
+        <h3>新建产品项目</h3>
+        <button id="wizardCloseBtn" class="modal-close">&times;</button>
+      </div>
+
+      <!-- Step Indicator -->
+      <div class="wizard-steps">
+        <div class="wizard-step active" data-step="1"><span class="step-num">1</span> 项目信息</div>
+        <div class="wizard-step" data-step="2"><span class="step-num">2</span> 公共仓库</div>
+        <div class="wizard-step" data-step="3"><span class="step-num">3</span> 模板配置</div>
+        <div class="wizard-step" data-step="4"><span class="step-num">4</span> 确认创建</div>
+      </div>
+
+      <!-- Step 1: Project Info -->
+      <div class="wizard-panel active" data-panel="1">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>项目名称</label>
+            <input id="wizProjectName" type="text" placeholder="例: CloudN Web" />
+          </div>
+          <div class="form-group">
+            <label>项目代码</label>
+            <input id="wizProjectCode" type="text" placeholder="例: cloudn-web (小写字母数字和连字符)" />
+          </div>
+          <div class="form-group">
+            <label>远程仓库 URL (可选)</label>
+            <input id="wizRepoUrl" type="text" placeholder="git@github.com:org/project.git" />
+          </div>
+          <div class="form-group">
+            <label>默认分支</label>
+            <input id="wizBranch" type="text" value="main" />
+          </div>
+        </div>
+        <div id="wizStep1Notice" class="wizard-notice" style="display:none;"></div>
+      </div>
+
+      <!-- Step 2: Common Repo Status -->
+      <div class="wizard-panel" data-panel="2" style="display:none;">
+        <div id="wizRepoStatusContent">
+          <p>加载中...</p>
+        </div>
+      </div>
+
+      <!-- Step 3: Template Profile -->
+      <div class="wizard-panel" data-panel="3" style="display:none;">
+        <div class="profile-options">
+          <label class="profile-option">
+            <input type="radio" name="wizProfile" value="full-sdd" checked />
+            <div class="profile-card">
+              <strong>Full SDD</strong>
+              <span>包含所有技能、提示模板、SDD 模板和文档</span>
+            </div>
+          </label>
+          <label class="profile-option">
+            <input type="radio" name="wizProfile" value="lightweight" />
+            <div class="profile-card">
+              <strong>Lightweight</strong>
+              <span>仅提示模板和基础模板</span>
+            </div>
+          </label>
+          <label class="profile-option">
+            <input type="radio" name="wizProfile" value="custom" />
+            <div class="profile-card">
+              <strong>自定义</strong>
+              <span>选择需要的资产类别</span>
+            </div>
+          </label>
+        </div>
+        <div id="wizCustomOptions" class="custom-options" style="display:none;">
+          <label><input type="checkbox" id="wizIncSkills" checked /> CC 命令技能</label>
+          <label><input type="checkbox" id="wizIncPrompts" checked /> 提示模板</label>
+          <label><input type="checkbox" id="wizIncTemplates" checked /> SDD 目录结构</label>
+          <label><input type="checkbox" id="wizIncDocs" /> 技术文档</label>
+        </div>
+      </div>
+
+      <!-- Step 4: Review & Create -->
+      <div class="wizard-panel" data-panel="4" style="display:none;">
+        <div id="wizReviewSummary"></div>
+        <div id="wizProgress" class="wizard-progress" style="display:none;">
+          <div class="progress-bar"><div id="wizProgressBar" class="progress-fill"></div></div>
+          <p id="wizProgressText">准备中...</p>
+        </div>
+      </div>
+
+      <!-- Navigation Buttons -->
+      <div class="wizard-footer">
+        <button id="wizardBackBtn" class="btn" style="display:none;">← 上一步</button>
+        <div style="flex:1;"></div>
+        <button id="wizardCancelBtn" class="btn">取消</button>
+        <button id="wizardNextBtn" class="btn btn-primary">下一步 →</button>
       </div>
     </div>
   </div>
