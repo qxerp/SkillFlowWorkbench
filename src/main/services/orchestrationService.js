@@ -123,7 +123,7 @@ function buildPlan(config, target) {
         requiresApproval: !!worker.requiresApproval,
         requiresDiffReview: !!worker.requiresDiffReview,
         missingArtifacts: [...(stage.missingArtifacts || [])],
-        expectedOutputs: [...(stage.artifacts || [])],
+        expectedOutputs: [...(stage.expectedOutputs || stage.artifacts || [])],
         task
       };
     });

@@ -390,7 +390,7 @@ function renderWizardStep() {
   document.getElementById("wizardBackBtn").style.display = wizardStep > 1 ? "inline-block" : "none";
   document.getElementById("wizardNextBtn").textContent = wizardStep === 4 ? "创建项目 ✓" : "下一步 →";
 
-  if (wizardStep === 2) loadWizardRepoStatus();
+  if (wizardStep === 2) loadInitStep2();
   if (wizardStep === 4) renderWizardReview();
 }
 
@@ -417,12 +417,17 @@ async function wizardNext() {
     }
     notice.style.display = "none";
   }
+  if (wizardStep === 2 && !selectedTemplateCode) {
+    alert("请选择一个模板仓库");
+    return;
+  }
   if (wizardStep === 4) {
     await executeWizardCreate();
     return;
   }
   wizardStep++;
   renderWizardStep();
+  if (wizardStep === 3) loadInitStep3();
 }
 
 function wizardBack() {
@@ -432,71 +437,139 @@ function wizardBack() {
   }
 }
 
-async function loadWizardRepoStatus() {
-  const container = document.getElementById("wizRepoStatusContent");
-  container.innerHTML = "<p>检查公共仓库状态...</p>";
-  try {
-    wizardRepoStatus = await window.skillflow.getCommonRepoStatus();
-    if (!wizardRepoStatus.configured) {
-      container.innerHTML = `
-        <div class="wizard-notice warning">公共 SDD 仓库尚未配置</div>
-        <div class="form-grid" style="margin-top:12px;">
-          <div class="form-group">
-            <label>仓库 URL</label>
-            <input id="wizCommonRemote" type="text" placeholder="git@github.com:org/shared-sdd.git" />
-          </div>
-          <div class="form-group">
-            <label>分支</label>
-            <input id="wizCommonBranch" type="text" value="main" />
-          </div>
-        </div>
-        <button class="btn btn-primary" onclick="configureAndSyncCommonRepo()" style="margin-top:12px;">配置并同步</button>`;
-    } else if (!wizardRepoStatus.synced) {
-      container.innerHTML = `
-        <div class="wizard-notice info">公共仓库已配置但未同步到本地</div>
-        <p>远程: ${wizardRepoStatus.remote}</p>
-        <button class="btn btn-primary" onclick="syncWizardCommonRepo()" style="margin-top:12px;">立即同步</button>`;
-    } else {
-      const c = wizardRepoStatus.assetCounts;
-      container.innerHTML = `
-        <div class="wizard-notice success">公共仓库已就绪</div>
-        <p>远程: ${wizardRepoStatus.remote}</p>
-        <p>分支: ${wizardRepoStatus.branch}</p>
-        <p>上次同步: ${wizardRepoStatus.lastSynced ? new Date(wizardRepoStatus.lastSynced).toLocaleString() : "未知"}</p>
-        <div class="asset-counts">
-          <span>${c.skills} 个技能</span>
-          <span>${c.prompts} 个提示模板</span>
-          <span>${c.templates} 个 SDD 模板</span>
-          <span>${c.docs} 个文档</span>
-        </div>`;
-    }
-  } catch (err) {
-    container.innerHTML = `<div class="wizard-notice error">加载失败: ${err.message}</div>`;
+// --- Init Wizard Step 2: Template Selection ---
+
+let initAssetSelections = {};
+
+async function loadInitStep2() {
+  const repos = await window.skillflow.templateRegistryList();
+  const synced = repos.filter((r) => r.synced);
+  const cardsEl = document.getElementById("initTemplateCards");
+  const noEl = document.getElementById("initNoTemplates");
+
+  if (synced.length === 0) {
+    cardsEl.style.display = "none";
+    noEl.style.display = "block";
+    return;
+  }
+
+  cardsEl.style.display = "grid";
+  noEl.style.display = "none";
+  cardsEl.innerHTML = "";
+
+  for (const repo of synced) {
+    const counts = repo.assetSummary || {};
+    const card = document.createElement("div");
+    card.className = "init-template-card";
+    card.dataset.code = repo.code;
+    card.innerHTML = `
+      <div class="card-name">${escapeHtml(repo.name)}</div>
+      <div class="card-tag">${escapeHtml(repo.techStack)}</div>
+      <div class="card-stats">
+        命令: ${counts.commands || 0} | 技能: ${counts.skills || 0} |
+        文档: ${(counts.architectureDocs || 0) + (counts.workflowDocs || 0)} |
+        脚本: ${counts.scripts || 0}
+      </div>
+    `;
+    card.addEventListener("click", () => {
+      document.querySelectorAll(".init-template-card").forEach((c) => c.classList.remove("selected"));
+      card.classList.add("selected");
+      selectedTemplateCode = repo.code;
+      window._initSelectedTemplate = repo;
+    });
+    cardsEl.appendChild(card);
   }
 }
 
-async function configureAndSyncCommonRepo() {
-  const remote = document.getElementById("wizCommonRemote").value.trim();
-  const branch = document.getElementById("wizCommonBranch").value.trim() || "main";
-  if (!remote) return;
-  await window.skillflow.configureCommonRepo(remote, branch);
-  await syncWizardCommonRepo();
+// --- Init Wizard Step 3: Asset Selection ---
+
+async function loadInitStep3() {
+  const template = window._initSelectedTemplate;
+  if (!template) return;
+
+  document.getElementById("initStep3Source").textContent =
+    `模板来源：${template.name} (${template.techStack})`;
+
+  const { assets } = await window.skillflow.templateRegistryAssets(template.code);
+  const treeEl = document.getElementById("initAssetTree");
+  treeEl.innerHTML = "";
+  initAssetSelections = {};
+
+  const profileRadios = document.querySelectorAll('input[name="wizProfile"]');
+  profileRadios.forEach((radio) => {
+    radio.addEventListener("change", () => {
+      treeEl.style.display = radio.value === "custom" ? "block" : "none";
+      if (radio.value === "full-sdd") {
+        checkAllAssets(assets, true);
+      } else if (radio.value === "lightweight") {
+        checkAllAssets(assets, false, ["commands", "skills"]);
+      }
+    });
+  });
+
+  for (const [category, items] of Object.entries(assets)) {
+    if (!items || items.length === 0) continue;
+
+    const catDiv = document.createElement("div");
+    catDiv.className = "tree-category";
+
+    const header = document.createElement("div");
+    header.className = "tree-category-header";
+    const catCheckbox = document.createElement("input");
+    catCheckbox.type = "checkbox";
+    catCheckbox.checked = true;
+    catCheckbox.addEventListener("change", () => {
+      catDiv.querySelectorAll('.tree-file-item input[type="checkbox"]').forEach((cb) => {
+        cb.checked = catCheckbox.checked;
+        initAssetSelections[cb.dataset.path] = catCheckbox.checked;
+      });
+    });
+    header.appendChild(catCheckbox);
+    header.appendChild(document.createTextNode(`${category} (${items.length})`));
+    catDiv.appendChild(header);
+
+    for (const item of items) {
+      const fileDiv = document.createElement("div");
+      fileDiv.className = "tree-file-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      cb.dataset.path = item.path;
+      initAssetSelections[item.path] = true;
+      cb.addEventListener("change", () => {
+        initAssetSelections[item.path] = cb.checked;
+      });
+      fileDiv.appendChild(cb);
+      fileDiv.appendChild(document.createTextNode(item.name || item.id));
+      catDiv.appendChild(fileDiv);
+    }
+
+    treeEl.appendChild(catDiv);
+  }
 }
 
-async function syncWizardCommonRepo() {
-  const container = document.getElementById("wizRepoStatusContent");
-  container.innerHTML = "<p>同步中...</p>";
-  try {
-    const result = await window.skillflow.syncCommonRepo();
-    if (result.ok) {
-      wizardRepoStatus = await window.skillflow.getCommonRepoStatus();
-      renderWizardStep();
-    } else {
-      container.innerHTML = `<div class="wizard-notice error">同步失败: ${result.stderr}</div>`;
+function checkAllAssets(assets, checked, onlyCategories) {
+  for (const [category, items] of Object.entries(assets)) {
+    if (!items) continue;
+    const shouldCheck = !onlyCategories || onlyCategories.includes(category);
+    for (const item of items) {
+      initAssetSelections[item.path] = shouldCheck ? checked : false;
     }
-  } catch (err) {
-    container.innerHTML = `<div class="wizard-notice error">同步失败: ${err.message}</div>`;
   }
+  document.querySelectorAll('#initAssetTree input[type="checkbox"]').forEach((cb) => {
+    if (cb.dataset.path) {
+      cb.checked = initAssetSelections[cb.dataset.path] ?? checked;
+    }
+  });
+}
+
+function getWizardOverrides() {
+  const profile = document.querySelector('input[name="wizProfile"]:checked')?.value;
+  if (profile !== "custom") return {};
+  return {
+    includeSkills: initAssetSelections,
+    includePrompts: initAssetSelections
+  };
 }
 
 function renderWizardReview() {
@@ -504,25 +577,34 @@ function renderWizardReview() {
   const code = document.getElementById("wizProjectCode").value.trim();
   const url = document.getElementById("wizRepoUrl").value.trim();
   const profile = document.querySelector('input[name="wizProfile"]:checked').value;
-  const c = wizardRepoStatus?.assetCounts || { skills: 0, prompts: 0, templates: 0, docs: 0 };
+  const template = window._initSelectedTemplate;
+  const counts = template?.assetSummary || {};
 
-  let profileLabel = profile === "full-sdd" ? "Full SDD" : profile === "lightweight" ? "Lightweight" : "自定义";
+  let profileLabel = profile === "full-sdd" ? "完整 SDD" : profile === "lightweight" ? "轻量" : "自定义";
   let assetLines = [];
-  if (profile === "full-sdd" || profile === "custom") {
-    if (document.getElementById("wizIncSkills")?.checked !== false) assetLines.push(`✓ ${c.skills} 个 CC 命令技能`);
-    if (document.getElementById("wizIncPrompts")?.checked !== false) assetLines.push(`✓ ${c.prompts} 个提示模板`);
-    if (document.getElementById("wizIncTemplates")?.checked !== false) assetLines.push(`✓ SDD 目录结构`);
-    if (document.getElementById("wizIncDocs")?.checked) assetLines.push(`✓ ${c.docs} 个技术文档`);
+  if (profile === "full-sdd") {
+    assetLines.push(`✓ ${counts.commands || 0} 个 CC 命令`);
+    assetLines.push(`✓ ${counts.skills || 0} 个技能`);
+    assetLines.push(`✓ ${counts.prompts || 0} 个提示模板`);
+    assetLines.push(`✓ ${(counts.architectureDocs || 0) + (counts.workflowDocs || 0)} 个架构/工作流文档`);
+    assetLines.push(`✓ ${counts.productSpecs || 0} 个产品规格`);
+    assetLines.push(`✓ ${counts.scripts || 0} 个脚本`);
+  } else if (profile === "lightweight") {
+    assetLines.push(`✓ ${counts.commands || 0} 个 CC 命令`);
+    assetLines.push(`✓ ${counts.skills || 0} 个技能`);
+    assetLines.push(`✓ ${counts.prompts || 0} 个提示模板`);
   } else {
-    assetLines.push(`✓ ${c.prompts} 个提示模板`);
-    assetLines.push(`✓ SDD 目录结构`);
+    const selectedCount = Object.values(initAssetSelections).filter(Boolean).length;
+    assetLines.push(`✓ 自定义选择 ${selectedCount} 个资产`);
   }
 
   document.getElementById("wizReviewSummary").innerHTML = `
     <div class="review-grid">
-      <div><strong>项目名称:</strong> ${name}</div>
-      <div><strong>项目代码:</strong> ${code}</div>
-      <div><strong>远程仓库:</strong> ${url || "(无)"}</div>
+      <div><strong>项目名称:</strong> ${escapeHtml(name)}</div>
+      <div><strong>项目代码:</strong> ${escapeHtml(code)}</div>
+      <div><strong>远程仓库:</strong> ${escapeHtml(url || "(无)")}</div>
+      <div><strong>模板来源:</strong> ${template ? escapeHtml(template.name) : "(未选择)"}</div>
+      <div><strong>技术栈:</strong> ${template ? escapeHtml(template.techStack) : "-"}</div>
       <div><strong>模板配置:</strong> ${profileLabel}</div>
     </div>
     <div style="margin-top:12px;"><strong>将要复制的资产:</strong></div>
@@ -682,6 +764,10 @@ $("openAdminBtn").addEventListener("click", async () => {
   $("adminModal").classList.remove("hidden");
   adminWorkspaceMode = "edit";
   adminSelectedProjectCode = config.project?.code || "";
+  if (adminUnlocked) {
+    $("adminLogin").style.display = "none";
+    $("adminPanel").style.gridRow = "2 / -1";
+  }
   fillAdminWorkspaceForm(config);
   await renderProjectSelector();
 });
@@ -743,22 +829,102 @@ $("refreshProductLineBtn").addEventListener("click", () => {
   loadProductLine().catch((error) => log(`刷新产品线资产失败：${error.message}`));
 });
 
+function workerAvatarSvg(id) {
+  const c = {
+    pm:         { main: "#1a73e8", light: "#4285f4", bg: "#e8f0fe", ring: "#a8c7fa", letter: "PM" },
+    ba:         { main: "#e37400", light: "#f9ab00", bg: "#fef7e0", ring: "#fdd663", letter: "BA" },
+    architect:  { main: "#7c3aed", light: "#a78bfa", bg: "#ede9fe", ring: "#c4b5fd", letter: "AR" },
+    dev:        { main: "#0d904f", light: "#34a853", bg: "#e6f4ea", ring: "#81c995", letter: "DV" },
+    tester:     { main: "#c5221f", light: "#ea4335", bg: "#fce8e6", ring: "#f28b82", letter: "QA" }
+  };
+  const p = c[id] || c.pm;
+  return `<svg viewBox="0 0 120 140" xmlns="http://www.w3.org/2000/svg" class="worker-avatar-svg">
+    <defs>
+      <linearGradient id="body-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${p.light}"/>
+        <stop offset="100%" stop-color="${p.main}"/>
+      </linearGradient>
+      <filter id="shadow-${id}"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="${p.main}" flood-opacity="0.3"/></filter>
+    </defs>
+    <!-- antenna -->
+    <line x1="60" y1="22" x2="60" y2="8" stroke="${p.main}" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="60" cy="6" r="4" fill="${p.light}"/>
+    <circle cx="60" cy="6" r="2" fill="#fff" opacity="0.8"/>
+    <!-- head -->
+    <rect x="30" y="22" width="60" height="48" rx="20" fill="url(#body-${id})" filter="url(#shadow-${id})"/>
+    <!-- face plate -->
+    <rect x="36" y="30" width="48" height="32" rx="14" fill="#f8f9fa" opacity="0.95"/>
+    <!-- visor eyes -->
+    <rect x="40" y="40" width="14" height="10" rx="5" fill="${p.main}"/>
+    <rect x="66" y="40" width="14" height="10" rx="5" fill="${p.main}"/>
+    <rect x="43" y="42" width="5" height="4" rx="2" fill="#fff" opacity="0.7"/>
+    <rect x="69" y="42" width="5" height="4" rx="2" fill="#fff" opacity="0.7"/>
+    <!-- mouth bar -->
+    <rect x="48" y="55" width="24" height="4" rx="2" fill="${p.main}" opacity="0.5"/>
+    <rect x="51" y="56" width="4" height="2" rx="1" fill="${p.light}"/>
+    <rect x="57" y="56" width="6" height="2" rx="1" fill="${p.light}"/>
+    <rect x="65" y="56" width="4" height="2" rx="1" fill="${p.light}"/>
+    <!-- ears -->
+    <rect x="22" y="36" width="8" height="16" rx="4" fill="${p.main}"/>
+    <rect x="90" y="36" width="8" height="16" rx="4" fill="${p.main}"/>
+    <rect x="24" y="40" width="4" height="8" rx="2" fill="${p.light}" opacity="0.6"/>
+    <rect x="92" y="40" width="4" height="8" rx="2" fill="${p.light}" opacity="0.6"/>
+    <!-- neck -->
+    <rect x="52" y="70" width="16" height="8" rx="3" fill="${p.main}" opacity="0.7"/>
+    <!-- body -->
+    <rect x="32" y="78" width="56" height="44" rx="12" fill="url(#body-${id})" filter="url(#shadow-${id})"/>
+    <!-- chest plate -->
+    <rect x="40" y="84" width="40" height="32" rx="8" fill="#fff" opacity="0.9"/>
+    <!-- role letter -->
+    <text x="60" y="107" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="20" fill="${p.main}">${p.letter}</text>
+    <!-- shoulders -->
+    <rect x="18" y="82" width="14" height="22" rx="7" fill="${p.main}" opacity="0.85"/>
+    <rect x="88" y="82" width="14" height="22" rx="7" fill="${p.main}" opacity="0.85"/>
+    <!-- status light on chest -->
+    <circle cx="60" cy="88" r="2.5" fill="${p.light}">
+      <animate attributeName="opacity" values="1;0.4;1" dur="2s" repeatCount="indefinite"/>
+    </circle>
+  </svg>`;
+}
+
+const WORKER_META = {
+  pm:        { label: "产品管理", gradient: "linear-gradient(180deg, #dbeafe 0%, #eff6ff 100%)" },
+  ba:        { label: "业务分析", gradient: "linear-gradient(180deg, #fef3c7 0%, #fffbeb 100%)" },
+  architect: { label: "架构设计", gradient: "linear-gradient(180deg, #ede9fe 0%, #f5f3ff 100%)" },
+  dev:       { label: "开发实施", gradient: "linear-gradient(180deg, #d1fae5 0%, #ecfdf5 100%)" },
+  tester:    { label: "测试验证", gradient: "linear-gradient(180deg, #fee2e2 0%, #fef2f2 100%)" }
+};
+
 async function loadWorkers() {
   config = safeParseConfig();
   const workers = await window.skillflow.listWorkers(config);
-  $("workerList").innerHTML = workers.length ? workers.map((worker) => `
+  $("workerList").innerHTML = workers.length ? `<div class="worker-grid">${workers.map((worker) => {
+    const meta = WORKER_META[worker.id] || { label: worker.id, gradient: "linear-gradient(135deg, #666, #999)" };
+    const cmds = (worker.commands || [worker.command]).filter(Boolean);
+    const outputs = worker.expectedOutputs || [];
+    return `
     <div class="worker-card">
-      <div class="worker-card-header">
-        <h3>${escapeHtml(worker.name)}</h3>
-        <span class="status-pill draft">${escapeHtml(worker.role || worker.id)}</span>
+      <div class="worker-avatar-area" style="background:${meta.gradient};">
+        ${workerAvatarSvg(worker.id)}
       </div>
-      <p class="hint">命令：${escapeHtml((worker.commands || [worker.command]).filter(Boolean).join(" / ") || "-")}</p>
-      <h4>任务类型</h4>
-      <p>${escapeHtml((worker.taskTypes || []).join(", ") || "-")}</p>
-      <h4>预期产物</h4>
-      <p>${escapeHtml((worker.expectedOutputs || []).join(", ") || "-")}</p>
-    </div>
-  `).join("") : `<div class="empty-state">暂无数字员工配置。</div>`;
+      <div class="worker-card-info">
+        <div class="worker-card-title">
+          <h3>${escapeHtml(worker.name)}</h3>
+          <span class="worker-role-tag">${escapeHtml(meta.label)}</span>
+        </div>
+        <div class="worker-detail">
+          <div class="worker-detail-row">
+            <span class="worker-detail-label">命令</span>
+            <div class="worker-cmd-list">${cmds.map(c => `<code class="worker-cmd-tag">${escapeHtml(c)}</code>`).join("")}</div>
+          </div>
+          <div class="worker-detail-row">
+            <span class="worker-detail-label">产物</span>
+            <div class="worker-output-list">${outputs.map(o => `<span class="worker-output-tag">${escapeHtml(o)}</span>`).join("")}</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join("")}</div>` : `<div class="empty-state">暂无数字员工配置。</div>`;
 }
 
 async function loadProductLine() {
@@ -1576,11 +1742,14 @@ $("unlockAdminBtn").addEventListener("click", async () => {
   adminUnlocked = result.ok;
   $("adminPanel").classList.toggle("locked", !adminUnlocked);
   if (adminUnlocked) {
+    $("adminLogin").style.display = "none";
+    $("adminPanel").style.gridRow = "2 / -1";
     adminSelectedProjectCode = config.project?.code || "";
     fillAdminWorkspaceForm(config);
     await renderProjectSelector();
+  } else {
+    log("管理员口令错误");
   }
-  log(adminUnlocked ? "管理员功能已解锁" : "管理员口令错误");
 });
 
 document.querySelectorAll(".admin-tab").forEach((button) => {
@@ -1592,6 +1761,9 @@ document.querySelectorAll(".admin-tab").forEach((button) => {
     $(targetId).classList.add("active");
     if (button.dataset.adminTab === "audit") {
       loadAuditLogs().catch((error) => log(`读取审计日志失败：${error.message}`));
+    }
+    if (button.dataset.adminTab === "templates") {
+      loadTemplateRepos().catch((error) => log(`加载模板仓库失败：${error.message}`));
     }
   });
 });
@@ -1736,3 +1908,236 @@ init().catch((error) => {
   console.error(error);
   alert(error.message);
 });
+
+// --- Template Registry ---
+
+let selectedTemplateCode = null;
+let editorProjectDir = null;
+let editorAssets = {};
+let editorModified = {};
+let editorOriginals = {};
+let editorCurrentFile = null;
+
+async function loadTemplateRepos() {
+  const repos = await window.skillflow.templateRegistryList();
+  const listEl = document.getElementById("templateRepoList");
+  if (!listEl) return;
+
+  listEl.innerHTML = "";
+  for (const repo of repos) {
+    const div = document.createElement("div");
+    div.className = "template-repo-item";
+    div.dataset.code = repo.code;
+    div.innerHTML = `
+      <div class="repo-name">${escapeHtml(repo.name)} <span class="repo-tag">${escapeHtml(repo.techStack)}</span></div>
+      <div class="repo-meta">${repo.synced ? `同步于 ${repo.lastSynced ? new Date(repo.lastSynced).toLocaleDateString() : "未知"}` : "(未同步)"}</div>
+    `;
+    div.addEventListener("click", () => selectTemplateRepo(repo));
+    listEl.appendChild(div);
+  }
+}
+
+function selectTemplateRepo(repo) {
+  document.querySelectorAll(".template-repo-item").forEach((el) => el.classList.remove("active"));
+  document.querySelector(`.template-repo-item[data-code="${repo.code}"]`)?.classList.add("active");
+
+  const detailEl = document.getElementById("templateDetail");
+  const counts = repo.assetSummary || {};
+  detailEl.innerHTML = `
+    <div class="detail-row"><span class="detail-label">名称</span> ${escapeHtml(repo.name)}</div>
+    <div class="detail-row"><span class="detail-label">远程</span> ${escapeHtml(repo.remote)}</div>
+    <div class="detail-row"><span class="detail-label">分支</span> ${escapeHtml(repo.branch)}</div>
+    <div class="detail-row"><span class="detail-label">技术栈</span> ${escapeHtml(repo.techStack)}</div>
+    <div class="detail-row"><span class="detail-label">状态</span> ${repo.synced ? "已同步" : "未同步"}</div>
+    <div style="margin-top:12px;">
+      <button class="btn btn-primary btn-sm" data-action="sync" data-code="${escapeHtml(repo.code)}">同步</button>
+      <button class="btn btn-danger btn-sm" data-action="remove" data-code="${escapeHtml(repo.code)}">删除</button>
+      <button class="btn btn-secondary btn-sm" data-action="edit" data-code="${escapeHtml(repo.code)}">编辑资产</button>
+    </div>
+    <div class="asset-summary">
+      ${Object.entries(counts).filter(([k]) => k !== "total").map(([k, v]) => `
+        <div class="asset-count-card"><div class="count">${v}</div><div class="label">${k}</div></div>
+      `).join("")}
+    </div>
+  `;
+
+  detailEl.querySelectorAll("button[data-action]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const action = btn.dataset.action;
+      const code = btn.dataset.code;
+      if (action === "sync") syncTemplateRepo(code);
+      else if (action === "remove") removeTemplateRepoByCode(code);
+      else if (action === "edit") editProjectTemplates(code);
+    });
+  });
+}
+
+async function syncTemplateRepo(repoCode) {
+  const result = await window.skillflow.templateRegistrySync(repoCode);
+  if (result.ok) {
+    await loadTemplateRepos();
+  } else {
+    alert("同步失败: " + (result.stderr || "未知错误"));
+  }
+}
+
+async function removeTemplateRepoByCode(repoCode) {
+  if (!confirm("确定删除此模板仓库？")) return;
+  await window.skillflow.templateRegistryRemove(repoCode);
+  document.getElementById("templateDetail").innerHTML = '<p class="placeholder-text">选择一个模板仓库查看详情</p>';
+  await loadTemplateRepos();
+}
+
+// Add Template Repo modal
+document.getElementById("adminAddTemplateRepoBtn")?.addEventListener("click", () => {
+  document.getElementById("modalAddTemplateRepo").style.display = "flex";
+  document.getElementById("tplRepoName").value = "";
+  document.getElementById("tplRepoRemote").value = "";
+  document.getElementById("tplRepoBranch").value = "main";
+  document.getElementById("tplRepoTechstack").value = "java-spring";
+});
+
+document.getElementById("btnConfirmAddTemplate")?.addEventListener("click", async () => {
+  const name = document.getElementById("tplRepoName").value.trim();
+  const remote = document.getElementById("tplRepoRemote").value.trim();
+  const branch = document.getElementById("tplRepoBranch").value.trim() || "main";
+  const techStack = document.getElementById("tplRepoTechstack").value;
+
+  if (!name || !remote) {
+    alert("请填写仓库名称和远程地址");
+    return;
+  }
+
+  const code = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  await window.skillflow.templateRegistryAdd({ code, name, remote, branch, techStack });
+  document.getElementById("modalAddTemplateRepo").style.display = "none";
+  await loadTemplateRepos();
+});
+
+// --- In-Project Template Editor ---
+
+async function editProjectTemplates(templateCode) {
+  const currentConfig = await window.skillflow.getConfig();
+  const projectDir = currentConfig?.workspace?.rootDir;
+  if (!projectDir) {
+    alert("请先设置项目工作目录");
+    return;
+  }
+
+  editorProjectDir = projectDir;
+  editorModified = {};
+  editorOriginals = {};
+  editorCurrentFile = null;
+
+  const { assets } = await window.skillflow.templateRegistryAssets(templateCode);
+  editorAssets = assets;
+
+  document.getElementById("templateEditorTitle").textContent = `编辑模板资产: ${currentConfig.project.code}`;
+  renderTemplateEditorTree();
+  clearEditorPane();
+
+  document.getElementById("modalTemplateEditor").style.display = "flex";
+
+  document.getElementById("btnTemplateSave").onclick = saveCurrentAsset;
+  document.getElementById("btnTemplateReset").onclick = resetCurrentAsset;
+}
+
+function renderTemplateEditorTree() {
+  const treeEl = document.getElementById("templateEditorTree");
+  treeEl.innerHTML = "";
+
+  for (const [category, items] of Object.entries(editorAssets)) {
+    if (!items || items.length === 0) continue;
+
+    const catDiv = document.createElement("div");
+    catDiv.className = "tree-category";
+
+    const label = document.createElement("div");
+    label.className = "tree-category-label";
+    label.textContent = `${category} (${items.length})`;
+    catDiv.appendChild(label);
+
+    for (const item of items) {
+      const fileEl = document.createElement("div");
+      fileEl.className = "tree-file";
+      fileEl.dataset.path = item.path;
+
+      const dot = document.createElement("span");
+      dot.className = "modified-dot";
+      dot.style.display = editorModified[item.path] ? "inline-block" : "none";
+      fileEl.appendChild(dot);
+      fileEl.appendChild(document.createTextNode(item.name || item.id));
+
+      fileEl.addEventListener("click", () => openAssetInEditor(item));
+      catDiv.appendChild(fileEl);
+    }
+
+    treeEl.appendChild(catDiv);
+  }
+}
+
+async function openAssetInEditor(item) {
+  editorCurrentFile = item.path;
+  document.getElementById("templateEditorFilename").textContent = item.path;
+
+  const { content } = await window.skillflow.templateRegistryAssetContent(
+    null, item.path, editorProjectDir
+  );
+
+  editorOriginals[item.path] = content || "";
+  document.getElementById("templateEditorContent").value = content || "";
+
+  const textarea = document.getElementById("templateEditorContent");
+  textarea.oninput = () => {
+    const current = textarea.value;
+    const original = editorOriginals[item.path] || "";
+    const isModified = current !== original;
+    editorModified[item.path] = isModified;
+    document.getElementById("templateEditorStatus").textContent = isModified ? "● 已修改" : "";
+    document.getElementById("templateEditorStatus").className = isModified ? "editor-status modified" : "editor-status";
+    document.getElementById("btnTemplateSave").disabled = !isModified;
+    document.getElementById("btnTemplateReset").disabled = !isModified;
+
+    const treeFile = document.querySelector(`.tree-file[data-path="${item.path}"] .modified-dot`);
+    if (treeFile) treeFile.style.display = isModified ? "inline-block" : "none";
+  };
+
+  document.getElementById("btnTemplateSave").disabled = false;
+  document.getElementById("btnTemplateReset").disabled = false;
+}
+
+async function saveCurrentAsset() {
+  if (!editorCurrentFile || !editorProjectDir) return;
+  const content = document.getElementById("templateEditorContent").value;
+  await window.skillflow.templateRegistrySaveAsset(editorProjectDir, editorCurrentFile, content);
+  editorOriginals[editorCurrentFile] = content;
+  editorModified[editorCurrentFile] = false;
+  document.getElementById("templateEditorStatus").textContent = "● 已保存";
+  document.getElementById("templateEditorStatus").className = "editor-status";
+  document.getElementById("btnTemplateSave").disabled = true;
+  document.getElementById("btnTemplateReset").disabled = false;
+  setTimeout(() => {
+    document.getElementById("templateEditorStatus").textContent = "";
+  }, 2000);
+}
+
+async function resetCurrentAsset() {
+  if (!editorCurrentFile) return;
+  const template = window._initSelectedTemplate;
+  if (!template) return;
+  const { content } = await window.skillflow.templateRegistryAssetContent(
+    template.code, editorCurrentFile, null
+  );
+  if (content !== null) {
+    document.getElementById("templateEditorContent").value = content;
+    document.getElementById("templateEditorContent").dispatchEvent(new Event("input"));
+  }
+}
+
+function clearEditorPane() {
+  document.getElementById("templateEditorFilename").textContent = "选择文件";
+  document.getElementById("templateEditorContent").value = "";
+  document.getElementById("templateEditorStatus").textContent = "";
+  document.getElementById("btnTemplateSave").disabled = true;
+  document.getElementById("btnTemplateReset").disabled = true;
+}

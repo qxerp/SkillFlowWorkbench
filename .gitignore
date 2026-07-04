@@ -4,6 +4,7 @@ out/
 .DS_Store
 .env
 *.log
+.superpowers/
 
 # local runtime config
 .skillflow/local.config.json

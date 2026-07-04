@@ -1,6 +1,9 @@
 {{command}}
 
-请根据以下任务进行版本规划和角色任务拆分。
+请根据以下任务进行版本规划与阶段任务拆分。
+
+## 当前项目
+{{workspaceRoot}}
 
 ## 仓库上下文
 {{repoContext}}
@@ -8,11 +11,7 @@
 ## 任务详情
 {{taskJson}}
 
-## 要求
-1. 确认最终版本
-2. 从需求池中选择进入版本的需求
-3. 大需求拆能力切片
-4. 按 BA / ARCH-CHECK / DEV / TEST / REVIEW 生成任务
-5. 输出 Gitee Issue 草案
-6. 输出 DingTalk 通知文案
-7. 不要拆 Entity / DTO / Mapper / Controller 等技术小任务
+## 预期产物
+- {{expectedOutputs}}
+
+请输出：版本规划要点、阶段执行拆解、风险与阻塞清单。

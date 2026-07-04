@@ -7,3 +7,6 @@
 
 ## 任务详情
 {{taskJson}}
+
+## 预期产物
+- {{expectedOutputs}}

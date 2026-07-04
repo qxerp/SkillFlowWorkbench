@@ -378,3 +378,116 @@ ipcMain.handle("init:create", (_event, { params, profile, overrides }) => {
 
   return { success: true, projectConfig: result.projectConfig, filesCreated: result.filesCreated };
 });
+
+// --- Template Registry ---
+
+const {
+  addTemplateRepo,
+  removeTemplateRepo,
+  updateTemplateRepo,
+  listTemplateRepos,
+  discoverAssets,
+  countAssets,
+  getAssetContent
+} = require("./services/templateRegistryService");
+const { runCommand } = require("./services/safeShell");
+
+const templateRegistryPath = (repoCode) => {
+  const registry = loadProjectRegistry();
+  const repo = (registry.templateRepos || []).find((r) => r.code === repoCode);
+  if (!repo) throw new Error(`Template repo not found: ${repoCode}`);
+  const localCache = repo.localCache || `templates/${repoCode}`;
+  return path.isAbsolute(localCache)
+    ? localCache
+    : path.join(app.getPath("userData"), "skillflow", localCache);
+};
+
+ipcMain.handle("templateRegistry:list", async () => {
+  const registry = loadProjectRegistry();
+  const repos = listTemplateRepos(registry);
+  return repos.map((repo) => {
+    const cachePath = templateRegistryPath(repo.code);
+    const synced = fs.existsSync(cachePath);
+    return {
+      ...repo,
+      synced,
+      assetSummary: synced ? countAssets(discoverAssets(cachePath)) : repo.assetSummary
+    };
+  });
+});
+
+ipcMain.handle("templateRegistry:add", async (_event, { config }) => {
+  const registry = loadProjectRegistry();
+  const updated = addTemplateRepo(registry, config);
+  saveProjectRegistry(updated);
+  return { ok: true };
+});
+
+ipcMain.handle("templateRegistry:remove", async (_event, { repoCode }) => {
+  const registry = loadProjectRegistry();
+  const updated = removeTemplateRepo(registry, repoCode);
+  saveProjectRegistry(updated);
+  return { ok: true };
+});
+
+ipcMain.handle("templateRegistry:update", async (_event, { repoCode, patch }) => {
+  const registry = loadProjectRegistry();
+  const updated = updateTemplateRepo(registry, repoCode, patch);
+  saveProjectRegistry(updated);
+  return { ok: true };
+});
+
+ipcMain.handle("templateRegistry:sync", async (_event, { repoCode }) => {
+  const registry = loadProjectRegistry();
+  const repo = (registry.templateRepos || []).find((r) => r.code === repoCode);
+  if (!repo) throw new Error(`Template repo not found: ${repoCode}`);
+
+  const cachePath = templateRegistryPath(repoCode);
+
+  if (!fs.existsSync(cachePath)) {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const result = await runCommand("git", ["clone", "-b", repo.branch, repo.remote, cachePath]);
+    if (!result.ok) return { ok: false, stderr: result.stderr };
+  } else {
+    const result = await runCommand("git", ["pull", "--ff-only"], { cwd: cachePath });
+    if (!result.ok) return { ok: false, stderr: result.stderr };
+  }
+
+  const now = new Date().toISOString();
+  const assets = discoverAssets(cachePath);
+  const updated = updateTemplateRepo(registry, repoCode, {
+    localCache: repo.localCache,
+    lastSynced: now
+  });
+  const repoIdx = updated.templateRepos.findIndex((r) => r.code === repoCode);
+  updated.templateRepos[repoIdx].assetSummary = countAssets(assets);
+  saveProjectRegistry(updated);
+
+  return { ok: true, lastSynced: now, assetSummary: countAssets(assets) };
+});
+
+ipcMain.handle("templateRegistry:assets", async (_event, { repoCode }) => {
+  const cachePath = templateRegistryPath(repoCode);
+  if (!fs.existsSync(cachePath)) return { assets: {}, counts: {} };
+  const assets = discoverAssets(cachePath);
+  return { assets, counts: countAssets(assets) };
+});
+
+ipcMain.handle("templateRegistry:assetContent", async (_event, { repoCode, assetPath, projectDir }) => {
+  const sourcePath = projectDir
+    ? path.join(projectDir, assetPath)
+    : templateRegistryPath(repoCode);
+  const fullPath = projectDir
+    ? path.join(projectDir, assetPath)
+    : path.join(templateRegistryPath(repoCode), assetPath);
+  if (!fs.existsSync(fullPath)) return { content: null };
+  return { content: fs.readFileSync(fullPath, "utf-8") };
+});
+
+ipcMain.handle("templateRegistry:saveAsset", async (_event, { projectDir, assetPath, content }) => {
+  const fullPath = path.join(projectDir, assetPath);
+  const dir = path.dirname(fullPath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(fullPath, content, "utf-8");
+  return { ok: true };
+});

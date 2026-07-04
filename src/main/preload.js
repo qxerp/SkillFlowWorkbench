@@ -60,4 +60,13 @@ contextBridge.exposeInMainWorld("skillflow", {
   validateInit: (params) => ipcRenderer.invoke("init:validate", { params }),
   buildInitPlan: (profile, overrides) => ipcRenderer.invoke("init:buildPlan", { profile, overrides }),
   createProject: (params, profile, overrides) => ipcRenderer.invoke("init:create", { params, profile, overrides }),
+
+  templateRegistryList: () => ipcRenderer.invoke("templateRegistry:list"),
+  templateRegistryAdd: (config) => ipcRenderer.invoke("templateRegistry:add", { config }),
+  templateRegistryRemove: (repoCode) => ipcRenderer.invoke("templateRegistry:remove", { repoCode }),
+  templateRegistryUpdate: (repoCode, patch) => ipcRenderer.invoke("templateRegistry:update", { repoCode, patch }),
+  templateRegistrySync: (repoCode) => ipcRenderer.invoke("templateRegistry:sync", { repoCode }),
+  templateRegistryAssets: (repoCode) => ipcRenderer.invoke("templateRegistry:assets", { repoCode }),
+  templateRegistryAssetContent: (repoCode, assetPath, projectDir) => ipcRenderer.invoke("templateRegistry:assetContent", { repoCode, assetPath, projectDir }),
+  templateRegistrySaveAsset: (projectDir, assetPath, content) => ipcRenderer.invoke("templateRegistry:saveAsset", { projectDir, assetPath, content }),
 });

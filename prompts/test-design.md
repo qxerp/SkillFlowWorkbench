@@ -1,6 +1,9 @@
 {{command}}
 
-请执行测试设计任务。
+请执行测试设计任务，形成测试用例与回归报告。
+
+## 当前项目
+{{workspaceRoot}}
 
 ## 仓库上下文
 {{repoContext}}
@@ -8,9 +11,7 @@
 ## 任务详情
 {{taskJson}}
 
-## 输出
-1. test-cases.md
-2. traceability.md
-3. quality-gate-review.md
-4. 标记已自动化 / 待自动化 / 人工验证
-5. 给出质量门禁建议
+## 预期产物
+- {{expectedOutputs}}
+
+请输出用例设计、验证步骤、回归覆盖范围、执行建议及风险说明。

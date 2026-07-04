@@ -41,6 +41,7 @@ function replaceAll(template, values) {
 function buildPrompt(config, task) {
   const template = getTemplate(task.taskType);
   const workspaceRoot = resolveWorkspace(config);
+  const expectedOutputs = Array.isArray(task.expectedOutputs) ? task.expectedOutputs : [];
 
   const command = task.command || "";
   const values = {
@@ -50,6 +51,7 @@ function buildPrompt(config, task) {
     changeCode: task.changeCode || "",
     requirementId: task.requirementId || "",
     role: task.role || "",
+    expectedOutputs: expectedOutputs.join(" | "),
     workspaceRoot: workspaceRoot || "",
     repoContext: repoContext(config),
     taskJson: JSON.stringify(task, null, 2),

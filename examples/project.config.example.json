@@ -47,9 +47,77 @@
     "changes": "specs/changes",
     "architectureDocs": "docs/architecture"
   },
+  "pipeline": {
+    "stages": [
+      {
+        "id": "pm_intake",
+        "name": "需求录入",
+        "taskType": "PM_INTAKE",
+        "command": "/ht-pm intake",
+        "artifacts": ["vision.md", "requirement-meta.yml"],
+        "expectedOutputs": ["PRD文档（vision.md）", "需求元数据（requirement-meta.yml）"],
+        "anyArtifact": false
+      },
+      {
+        "id": "pm_plan",
+        "name": "版本规划",
+        "taskType": "PM_PLAN",
+        "command": "/ht-pm plan",
+        "artifacts": ["issue-plan.md", "project-status.md"],
+        "expectedOutputs": ["版本计划（issue-plan.md）", "状态与阻塞台账（project-status.md）"],
+        "anyArtifact": false
+      },
+      {
+        "id": "ba_design",
+        "name": "BA 规格",
+        "taskType": "BA_DESIGN",
+        "command": "/ht-ba",
+        "artifacts": ["use-cases.md", "acceptance-criteria.md", "supplementary-spec.md"],
+        "expectedOutputs": ["用例文档（use-cases.md）", "验收标准（acceptance-criteria.md）", "补充规格（supplementary-spec.md）"],
+        "anyArtifact": false
+      },
+      {
+        "id": "arch_gate",
+        "name": "架构门禁",
+        "taskType": "ARCH_DESIGN",
+        "command": "/ht-arch",
+        "artifacts": ["architecture-design.md", "architecture-constraints.md", "architecture-checklist.md"],
+        "expectedOutputs": ["架构设计文档（architecture-design.md）", "约束说明（architecture-constraints.md）", "架构门禁清单（architecture-checklist.md）"],
+        "anyArtifact": true
+      },
+      {
+        "id": "dev_implement",
+        "name": "开发实现",
+        "taskType": "DEV_IMPLEMENT",
+        "command": "/ht-dev",
+        "artifacts": ["implementation-summary.md"],
+        "expectedOutputs": ["模块设计说明（implementation-summary.md）", "代码变更与实现产物"],
+        "anyArtifact": false
+      },
+      {
+        "id": "test_design",
+        "name": "测试设计",
+        "taskType": "TEST_DESIGN",
+        "command": "/ht-tester",
+        "artifacts": ["test-cases.md", "regression-report.md"],
+        "expectedOutputs": ["测试用例（test-cases.md）", "回归与执行报告（regression-report.md）"],
+        "anyArtifact": false
+      },
+      {
+        "id": "review_commit",
+        "name": "评审提交",
+        "taskType": "PM_REVIEW",
+        "command": "/ht-pm review",
+        "artifacts": ["quality-gate-review.md", "review-status.md"],
+        "expectedOutputs": ["质量门禁结论（quality-gate-review.md）", "评审状态与提交说明（review-status.md）"],
+        "anyArtifact": true
+      }
+    ]
+  },
   "models": {
     "defaultProvider": "claude_code",
     "claudeCode": {
+      "simulate": false,
       "cliPath": "claude",
       "invocationMode": "print",
       "printArgs": [
